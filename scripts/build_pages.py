@@ -1,17 +1,26 @@
 """Build the bilingual Pages artifact with a fresh default Marketplace count."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
+import io
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import tempfile
+import time
+from http.client import HTTPException
+from urllib.error import HTTPError
+from urllib.parse import quote
 
-from CommunityStore import pages_catalog, releases, trusted_stores
+from CommunityStore import media, pages_catalog, releases, trusted_stores
 
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
+README_LANGUAGES = ("en", "ru", "fr", "de", "pt-BR", "zh-Hans")
 TARGETS = (("windows", "x64"), ("mac", "arm64"), ("mac", "x64"))
 
 
@@ -52,6 +61,110 @@ def build_catalog(owners):
     return catalogs, count, stars
 
 
+class PublishedArtwork(media.ArtworkCache):
+    def __init__(self, output):
+        self.output = output
+        self.downloads = {}
+        self.thumbnails = {}
+
+    def read(self, url, hosts, *, raster=False, revision="", ttl=media.RELEASE_TTL):
+        key = (url, raster)
+        if key not in self.downloads:
+            for attempt in range(3):
+                try:
+                    limit = media.IMAGE_LIMIT if raster else media.README_LIMIT
+                    response = media.fetch(url, hosts, limit, raster)
+                    self.downloads[key] = response[0] if response else None
+                    break
+                except HTTPError as error:
+                    error.close()
+                    if error.code in (404, 410):
+                        self.downloads[key] = None
+                        break
+                    if attempt == 2 or error.code < 500 and error.code not in (403, 429):
+                        raise
+                except (OSError, HTTPException):
+                    if attempt == 2:
+                        raise
+                time.sleep(2 ** attempt)
+        return self.downloads[key]
+
+    def publish(self, data, suffix):
+        name = hashlib.sha256(data).hexdigest() + "." + suffix
+        path = self.output / name
+        if not path.exists():
+            with tempfile.NamedTemporaryFile(dir=self.output, delete=False) as temporary:
+                temporary.write(data)
+            os.replace(temporary.name, path)
+        return name
+
+    def image(self, url, hosts, *, revision="", ttl=media.RELEASE_TTL):
+        data = self.read(url, hosts, raster=True, revision=revision, ttl=ttl)
+        if data and (kind := media.image_type(data)):
+            return self.publish(data, kind)
+        return None
+
+    def thumbnail(self, name):
+        from PIL import Image
+
+        try:
+            with Image.open(self.output / name) as image:
+                if max(image.size) <= 480:
+                    return name
+                image.thumbnail((480, 480))
+                stream = io.BytesIO()
+                image.convert("RGBA").save(stream, format="WEBP", quality=80)
+        except (OSError, ValueError):
+            return name
+        data = stream.getvalue()
+        return self.publish(data, "webp") if len(data) < (self.output / name).stat().st_size else name
+
+    def readme(self, raw, language):
+        names = ("README.md",) if language == "en" else (f"README.{language}.md", "README.md")
+        for name in names:
+            data = self.read(raw + name, {media.RAW_HOST})
+            if data:
+                return name, data.decode("utf-8-sig", errors="replace")
+        return "", ""
+
+    def localized(self, source):
+        locales = {}
+        raw = f"https://{media.RAW_HOST}/{source['repo']}/{quote(source['tag'], safe='')}/"
+        for language in README_LANGUAGES:
+            fields = self.artwork(source, language, True)
+            if fields.pop("about", None):
+                fields["text"] = self.publish(self.read(raw + fields["readme"], {media.RAW_HOST}), "txt")
+            if preview := fields.get("shot0"):
+                if preview not in self.thumbnails:
+                    self.thumbnails[preview] = self.thumbnail(preview)
+                fields["thumbnail"] = self.thumbnails[preview]
+            if fields != locales.get("en"):
+                locales[language] = fields
+        return locales
+
+
+def publish_artwork(catalogs, output):
+    output.mkdir()
+    groups = {}
+    for owners in catalogs.values():
+        for rows in owners.values():
+            for row in rows:
+                key = (row["source"]["repo"], row["release"]["tag"])
+                groups.setdefault(key, []).append(row)
+
+    def publish(rows):
+        source, release = rows[0]["source"], rows[0]["release"]
+        publisher = PublishedArtwork(output)
+        indexed = publisher.localized({**source, **release["identity"], "tag": release["tag"],
+                                       "imageAssets": release["imageAssets"]})
+        revision = hashlib.sha256(json.dumps(indexed, sort_keys=True).encode()).hexdigest()
+        for row in rows:
+            row["release"].update(artwork=indexed, artworkRevision=revision)
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(publish, groups.values()))
+
+
 def build(destination):
     token = os.environ.get("GITHUB_TOKEN")
     session = releases.GitHubSession(token) if token else None
@@ -61,6 +174,7 @@ def build(destination):
     shutil.copytree(ROOT / "docs/pages", destination)
     output = destination / "catalog"
     output.mkdir()
+    publish_artwork(catalogs, output / "artwork")
     for (platform, arch), owners in catalogs.items():
         for entries in owners.values():
             entries.sort(key=lambda entry: entry["source"]["repo"].casefold())

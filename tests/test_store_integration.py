@@ -540,7 +540,7 @@ class StoreIntegrationTests(unittest.TestCase):
 
         repo = "4FusionLab/ExporTo"
         self.github.versions[repo] = "2.0.0"
-        with patch.dict(os.environ, {"GITHUB_TOKEN": ""}):
+        with patch.dict(os.environ, {"GITHUB_TOKEN": ""}), patch("CommunityStore.media.fetch", return_value=None):
             build_pages.build(self.root / "site")
         files = sorted((self.root / "site/catalog").glob("*.json"))
         self.assertEqual(len(files), 3)

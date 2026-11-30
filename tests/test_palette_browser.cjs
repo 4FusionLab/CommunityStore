@@ -17,11 +17,11 @@ const addin = {
 const catalog = [{
   name: addin.name, repo: addin.repo, stars: 3, tag: addin.tag, matches: [addin.key],
   updates: [], available: true, assets: [{name: "PanelTool.zip", compatible: true}],
-  description: "Create perforated panels", author: "Repository Author",
+  topics: ["fabrication", "panels"], description: "Create perforated panels", author: "Repository Author",
 }, {
   name: "Gear Tool", repo: "Another/GearTool", stars: 9, tag: "v1.0.0", matches: [],
   updates: [], available: true, assets: [{name: "GearTool.zip", compatible: true}],
-  description: "Create gears", author: "Release Author",
+  topics: ["fabrication"], description: "Create gears", author: "Release Author",
 }, {
   name: "Mount Tool", repo: "Supplier/MountTool", stars: 5, tag: "v3.0.0", matches: [],
   updates: [], available: true, assets: [{name: "MountTool-mac.zip", compatible: true},
@@ -36,8 +36,14 @@ async function translations(language) {
 }
 
 async function openPalette(browser, options) {
-  const {language, hangFirstState = false, ...media} = options;
-  const words = {en: await translations("en"), ru: await translations("ru")};
+  const {language, hangFirstState = false, missingTranslations = [], ...media} = options;
+  const files = await fs.readdir(path.join(product, "locales"));
+  const words = {};
+  for (const file of files.filter((file) => file.endsWith(".json"))) {
+    const locale = path.basename(file, ".json");
+    words[locale] = await translations(locale);
+  }
+  for (const key of missingTranslations) delete words[language][key];
   const page = await browser.newPage(media);
   page.setDefaultTimeout(3000);
   const errors = [];
@@ -87,6 +93,13 @@ async function openPalette(browser, options) {
       if (action === "dismissGuide") model.settings.guideSeen = true;
       if (action === "resetGuide") model.settings.guideSeen = false;
       if (action === "language") model.settings.language = data.language;
+      if (action === "setMarketSort") model.settings.marketSort = data.order;
+      if (action === "setOwnerHidden") {
+        const hidden = new Set(model.settings.hiddenOwners);
+        if (data.hidden) hidden.add(data.url.toLowerCase());
+        else hidden.delete(data.url.toLowerCase());
+        model.settings.hiddenOwners = [...hidden];
+      }
       if (action === "preferences") {
         if (window.fixture.holdPreferences) {
           await new Promise((resolve) => { window.fixture.releasePreferences = resolve; });
@@ -138,6 +151,68 @@ async function focused(page, selector) {
 test("palette actions, keyboard focus and localization", async (suite) => {
   const browser = await chromium.launch({channel: process.env.PLAYWRIGHT_CHANNEL || undefined});
   suite.after(() => browser.close());
+
+  await suite.test("settings cards share rows on wide palettes and stack on narrow ones", async (test) => {
+    const {page} = await openPalette(browser, {language: "ru"});
+    test.after(() => page.close());
+    await page.locator('[data-tab="settings"]').click();
+    for (const width of [980, 680, 300]) {
+      await page.setViewportSize({width, height: 800});
+      const cards = await page.locator("#settings > section").evaluateAll((sections) =>
+        sections.map((section) => section.getBoundingClientRect().toJSON()));
+      assert(cards.every((card) => card.left >= 0 && card.right <= width));
+      if (width < 680) {
+        assert(cards.every((card, index) => !index || card.top >= cards[index - 1].bottom));
+      } else {
+        for (let index = 0; index < 6; index += 2) {
+          assert.equal(cards[index].top, cards[index + 1].top);
+          assert.equal(cards[index].bottom, cards[index + 1].bottom);
+          assert(cards[index].right < cards[index + 1].left);
+        }
+        for (const card of cards.slice(6)) {
+          assert.equal(card.left, cards[0].left);
+          assert.equal(card.right, cards[1].right);
+        }
+      }
+    }
+  });
+
+  await suite.test("language picker applies every shipped catalog", async (test) => {
+    const {page, words, errors} = await openPalette(browser, {language: "en"});
+    test.after(() => page.close());
+    await page.locator('[data-tab="settings"]').click();
+    for (const [locale, strings] of Object.entries(words)) {
+      await page.locator("#language").selectOption(locale);
+      await page.waitForFunction((locale) => document.documentElement.lang === locale, locale);
+      assert.equal(await page.locator("#guide-replay").innerText(), strings.guide_replay);
+      assert.equal(await page.locator("#language option:checked").innerText(), strings["language_" + locale]);
+    }
+    assert.deepEqual(errors, []);
+  });
+
+  await suite.test("update confirmations disclose target release notes before applying", async (test) => {
+    const {page, errors} = await openPalette(browser, {language: "ru"});
+    test.after(() => page.close());
+    for (const self of [false, true]) {
+      await page.evaluate((self) => {
+        Object.assign(window.fixture.model.installed[0], {self, notes: "Plugin **changes**", selfReleaseNotes: "Store **changes**"});
+        window.fixture.publish();
+      }, self);
+      await page.locator('[data-row="panel"] .version-update').click();
+      const dialog = page.locator(self ? "#confirm[open]" : "#batch-preview[open]");
+      const notes = dialog.locator(".release-notes");
+      await notes.waitFor();
+      assert.equal(await notes.evaluate((el) => el.open), false);
+      await notes.locator("summary").click();
+      assert.equal(await notes.locator(".markdown").innerText(), (self ? "Store" : "Plugin") + " changes");
+      assert.equal(await page.evaluate(() => window.fixture.calls.filter(({action}) => action === "selfUpdate").length), 0);
+      if (self) {
+        await dialog.locator("#confirm-action").click();
+        await page.waitForFunction(() => window.fixture.calls.some(({action, data}) => action === "selfUpdate" && data.tag === "v2.0.0"));
+      } else await page.keyboard.press("Escape");
+    }
+    assert.deepEqual(errors, []);
+  });
 
   await suite.test("portable collections export only the checked groups and restore only after approval", async (test) => {
     const {page, errors} = await openPalette(browser, {language: "ru"});
@@ -213,6 +288,29 @@ test("palette actions, keyboard focus and localization", async (suite) => {
     }
   });
 
+  await suite.test("the Store stays first and separate when filtering installed add-ins", async (test) => {
+    const {page} = await openPalette(browser, {language: "en"});
+    test.after(() => page.close());
+    await page.evaluate(() => {
+      Object.assign(window.fixture.model.installed[2], {self: true, name: "Community Store"});
+      window.fixture.publish();
+    });
+    const rows = page.locator("#installed-body tr");
+    assert.deepEqual(await rows.evaluateAll(items => items.map(item => item.dataset.row)),
+      ["app-store", "panel", "linked"]);
+    for (const width of [900, 400]) {
+      await page.setViewportSize({width, height: 680});
+      const divider = width > 570 ? rows.first().locator("td").first() : rows.first();
+      assert.equal(await divider.evaluate(el => getComputedStyle(el).borderBottomWidth), "3px");
+    }
+    await page.locator("#updates-only").check();
+    assert.deepEqual(await rows.evaluateAll(items => items.map(item => item.dataset.row)), ["app-store", "panel"]);
+    await page.locator("#search").fill("No matching plugin");
+    assert.equal(await rows.count(), 1);
+    assert.equal(await rows.first().getAttribute("data-row"), "app-store");
+    assert(await page.locator("#installed-empty").isVisible());
+  });
+
   await suite.test("a hung state read is retried and its late response is ignored", async (test) => {
     const {page, errors} = await openPalette(browser, {language: "en", hangFirstState: true});
     test.after(() => page.close());
@@ -249,7 +347,11 @@ test("palette actions, keyboard focus and localization", async (suite) => {
     const refresh = page.locator("#check");
     const boxes = await Promise.all([search.boundingBox(), sources.boundingBox(), refresh.boundingBox()]);
     assert(boxes.every((box) => Math.abs(box.y - boxes[0].y) < 2));
-    assert(await refresh.getAttribute("aria-label"));
+    for (const control of [sources, refresh]) {
+      assert.equal(await control.innerText(), "");
+      assert(await control.getAttribute("title"));
+      assert.equal(await control.getAttribute("title"), await control.getAttribute("aria-label"));
+    }
     await search.fill("Gear");
     await refresh.press("Meta+f");
     await focused(page, "#search");
@@ -300,6 +402,8 @@ test("palette actions, keyboard focus and localization", async (suite) => {
     });
     await page.locator('[data-tab="catalog"]').click();
     await page.locator("#sources").click();
+    assert.equal(await page.locator("#trusted-list").isVisible(), false);
+    await page.locator("#default-sources summary").click();
     const sources = page.locator("#source-list li");
     assert.deepEqual(await sources.getByRole("link").allTextContents(), ["Example", "Studio", "Personal"]);
     const profile = sources.getByRole("link", {name: "Studio"});
@@ -316,14 +420,165 @@ test("palette actions, keyboard focus and localization", async (suite) => {
     assert.equal(await sources.nth(2).getByRole("button", {name: /^Remove\b/}).count(), 1);
   });
 
+  await suite.test("Marketplace combines authors and topics and previews a hidden source", async (test) => {
+    const {page} = await openPalette(browser, {language: "en"});
+    test.after(() => page.close());
+    await page.locator('[data-tab="catalog"]').click();
+    await page.locator("#topic-filter").click();
+    await page.locator("#topic-filter-options").getByRole("option", {name: /^fabrication/}).click();
+    await page.keyboard.press("Escape");
+    assert.equal(await page.locator(".market-card").count(), 2);
+    await page.locator("#author-filter").click();
+    await page.getByRole("option", {name: "Release Author", exact: true}).click();
+    await page.keyboard.press("Escape");
+    assert.deepEqual(await page.locator(".card-title strong").allTextContents(), ["Gear Tool"]);
+    await page.locator("#sources").click();
+    await page.locator("#default-sources summary").click();
+    const row = page.locator("#trusted-list li");
+    assert.match(await row.innerText(), /Add-ins · 1/);
+    const actions = row.locator(".source-actions button");
+    assert.deepEqual(await actions.evaluateAll((buttons) => buttons.map((button) =>
+      [button.innerText, button.title, button.querySelector(".icon").className])), [
+      ["", "View add-ins", "icon package"], ["", "Hide from Marketplace", "icon eye-off"],
+      ["", "Report", "icon flag"],
+    ]);
+    await row.getByRole("button", {name: /Hide from Marketplace/}).click();
+    await row.getByText("Hidden from Marketplace").waitFor();
+    await row.getByRole("button", {name: "View add-ins"}).click();
+    assert.deepEqual(await page.locator(".card-title strong").allTextContents(), ["Panel Tool"]);
+    await page.locator("#source-scope").click();
+    assert.deepEqual(await page.locator(".card-title strong").allTextContents(), ["Gear Tool", "Mount Tool"]);
+    await page.locator("#sources").click();
+    await row.getByRole("button", {name: /Show in Marketplace/}).click();
+    await row.getByRole("button", {name: /Hide from Marketplace/}).waitFor();
+    await page.keyboard.press("Escape");
+    assert.equal(await page.locator(".market-card").count(), 3);
+  });
+
+  await suite.test("author and topic chips support search, keyboard selection and scoped popularity counts", async (test) => {
+    const {page} = await openPalette(browser, {language: "en", viewport: {width: 320, height: 540}});
+    test.after(() => page.close());
+    await page.locator('[data-tab="catalog"]').click();
+    await page.evaluate(() => {
+      window.fixture.model.catalog[0].topics.push("fabrication");
+      window.fixture.model.catalog[2].topics = ["mounts"];
+      window.fixture.publish();
+    });
+    const author = page.locator("#author-filter");
+    const topic = page.locator("#topic-filter");
+    const tags = page.locator("#topic-filter-options .filter-option");
+    const titles = page.locator(".card-title strong");
+    await topic.focus();
+    assert.deepEqual(await tags.allTextContents(), ["fabrication2", "mounts1", "panels1"]);
+    await topic.fill("PAN");
+    assert.deepEqual(await tags.allTextContents(), ["panels1"]);
+    await topic.press("ArrowDown");
+    await topic.press("Enter");
+    assert.deepEqual(await titles.allTextContents(), ["Panel Tool"]);
+    await topic.fill("mount");
+    await topic.press("Enter");
+    assert.deepEqual(await titles.allTextContents(), ["Mount Tool", "Panel Tool"]);
+    await author.click();
+    await author.fill("supplier");
+    await author.press("Enter");
+    assert.deepEqual(await titles.allTextContents(), ["Mount Tool"]);
+    await author.fill("Repo");
+    await author.press("Enter");
+    assert.equal(await titles.count(), 2);
+    for (const width of [300, 420, 900]) {
+      await page.setViewportSize({width, height: 540});
+      const layout = await page.locator("#market-filters").evaluate((filters) => {
+        const fields = [...filters.querySelectorAll(".filter-field, .market-sort-control")];
+        const rails = [...filters.querySelectorAll(".filter-chips")];
+        return {
+          tops: fields.map((field) => field.getBoundingClientRect().top),
+          heights: fields.map((field) => field.getBoundingClientRect().height),
+          fits: filters.scrollWidth === filters.clientWidth,
+          overflow: rails.some((rail) => rail.scrollWidth > rail.clientWidth),
+        };
+      });
+      assert.equal(new Set(layout.tops).size, 1);
+      assert.deepEqual(layout.heights, [32, 32, 32]);
+      assert(layout.fits);
+      if (width === 300) assert(layout.overflow);
+    }
+    await page.setViewportSize({width: 320, height: 540});
+    await author.press("Escape");
+    await topic.click();
+    assert.deepEqual(await tags.allTextContents(), ["fabrication1", "mounts1", "panels1"]);
+    await page.getByRole("button", {name: "Remove mounts", exact: true}).click();
+    assert.deepEqual(await titles.allTextContents(), ["Panel Tool"]);
+    await topic.fill("missing");
+    assert(await page.getByRole("status").filter({hasText: /^No matches$/}).isVisible());
+    await topic.press("Escape");
+    assert.equal(await topic.getAttribute("aria-expanded"), "false");
+    await page.locator("#search").fill("zzzz");
+    await page.locator("#catalog .empty button").click();
+    assert.equal(await page.locator(".filter-chip").count(), 0);
+    assert.equal(await titles.count(), 3);
+  });
+
+  await suite.test("a cached translation catalog can open the updated palette", async (test) => {
+    const {page} = await openPalette(browser, {
+      language: "en", missingTranslations: ["default_sources", "sort_by", "provided_addins"],
+    });
+    test.after(() => page.close());
+    await page.locator('[data-tab="catalog"]').click();
+    assert.equal(await page.locator(".market-card").count(), 3);
+    assert(await page.locator("#market-sort").isVisible());
+  });
+
+  await suite.test("Marketplace sorts filtered results and puts undated releases last", async (test) => {
+    const {page} = await openPalette(browser, {language: "en"});
+    test.after(() => page.close());
+    await page.evaluate(() => {
+      const {model, publish} = window.fixture;
+      model.catalog[0].publishedAt = "2025-01-01T00:00:00Z";
+      model.catalog[1].publishedAt = "2024-02-01T00:00:00Z";
+      publish();
+    });
+    await page.locator('[data-tab="catalog"]').click();
+    const sort = page.locator("#market-sort");
+    for (const width of [900, 400]) {
+      await page.setViewportSize({width, height: 640});
+      const layout = await sort.evaluate(select => {
+        const label = select.closest("label");
+        const filters = label.parentElement;
+        return {
+          right: select.getBoundingClientRect().right,
+          edge: filters.getBoundingClientRect().right - parseFloat(getComputedStyle(filters).paddingRight),
+          background: getComputedStyle(label).backgroundColor,
+        };
+      });
+      assert(Math.abs(layout.edge - layout.right) < 1);
+      assert.equal(layout.background, "rgba(0, 0, 0, 0)");
+    }
+    const titles = page.locator(".card-title strong");
+    const [panel, gear, mount] = catalog.map((row) => row.name);
+    for (const [order, expected] of [
+      ["stars-desc", [gear, mount, panel]], ["stars-asc", [panel, mount, gear]],
+      ["release-desc", [panel, gear, mount]], ["release-asc", [gear, panel, mount]],
+      ["name-asc", [gear, mount, panel]], ["name-desc", [panel, mount, gear]],
+    ]) {
+      await sort.selectOption(order);
+      assert.deepEqual(await titles.allTextContents(), expected);
+    }
+    await page.locator("#topic-filter").click();
+    await page.locator("#topic-filter-options").getByRole("option", {name: /^fabrication/}).click();
+    await page.keyboard.press("Escape");
+    assert.deepEqual(await titles.allTextContents(), [panel, gear]);
+  });
+
   await suite.test("source reporting opens the public draft only after confirmation", async (test) => {
     const {page, words} = await openPalette(browser, {language: "en"});
     test.after(() => page.close());
     await page.locator("#guide-skip").press("Enter");
     await page.locator('[data-tab="catalog"]').click();
     await page.locator("#sources").click();
+    await page.locator("#default-sources summary").click();
     const report = page.locator("#source-list").getByRole("button", {name: /^Report\b/});
-    assert.equal(await report.innerText(), "Report");
+    assert.equal(await report.innerText(), "");
+    assert.equal(await report.getAttribute("title"), "Report");
     await report.click();
     const dialog = page.locator("#report-dialog");
     await dialog.getByRole("button", {name: words.en.cancel}).click();
@@ -630,6 +885,20 @@ test("palette actions, keyboard focus and localization", async (suite) => {
       action === "remove" && data.key === "linked" && data.confirmed));
   });
 
+  await suite.test("local details use the Fusion description and omit unavailable media", async (test) => {
+    const {page} = await openPalette(browser, {language: "en"});
+    test.after(() => page.close());
+    await page.locator("#guide-skip").click();
+    await page.evaluate(() => {
+      window.fixture.model.installed[1].description = "Align selected faces.";
+      window.fixture.publish();
+    });
+    await page.locator('[data-row="linked"] .name').click();
+    assert.equal(await page.locator(".detail-description").innerText(), "Align selected faces.");
+    assert(await page.locator(".screenshots").isHidden());
+    assert.equal(await page.locator(".detail-documentation").count(), 0);
+  });
+
   await suite.test("README shows a loading state and renders text before artwork finishes", async (test) => {
     const {page, words} = await openPalette(browser, {language: "en", viewport: {width: 420, height: 540}});
     test.after(() => page.close());
@@ -658,7 +927,15 @@ test("palette actions, keyboard focus and localization", async (suite) => {
     });
     test.after(() => page.close());
     await page.locator("#guide-skip").press("Enter");
+    await page.evaluate(() => {
+      window.fixture.model.installed[0].author = " example ";
+      window.fixture.model.installed[0].description = "Local fallback";
+      window.fixture.publish();
+    });
     await page.locator('[data-row="panel"] .name').click();
+    assert.equal(await page.locator(".detail-author").count(), 0);
+    assert.equal(await page.locator(".detail-description").innerText(), catalog[0].description);
+    assert(await page.locator(".screenshots").isHidden());
     const ticket = await detailArtworkTicket(page);
     await page.evaluate((ticket) => {
       window.fixture.artwork({ticket, field: "shot0",
@@ -666,6 +943,11 @@ test("palette actions, keyboard focus and localization", async (suite) => {
       window.fixture.artwork({ticket, done: true});
     }, ticket);
     const thumbnail = '#detail button[data-shot="0"]';
+    const description = await page.locator(".detail-description").boundingBox();
+    const shot = await page.locator(thumbnail).boundingBox();
+    const documentation = await page.locator(".detail-documentation").boundingBox();
+    assert(description.y + description.height <= shot.y);
+    assert(shot.y + shot.height <= documentation.y);
     await page.locator(thumbnail).click();
     const gallery = page.locator("#gallery-dialog");
     const before = await page.locator("#gallery-image").boundingBox();
@@ -698,12 +980,15 @@ test("palette actions, keyboard focus and localization", async (suite) => {
       assert.equal(await apply.innerText(), language === "ru" ? "Понизить версию" : "Downgrade");
       assert.equal((await cancel.boundingBox()).y, (await apply.boundingBox()).y);
       await page.keyboard.press("Tab");
+      await focused(page, "#batch-rows summary");
+      await page.keyboard.press("Tab");
       await focused(page, "#batch-cancel");
       await page.keyboard.press("Enter");
       await page.waitForFunction(() => !activePreview);
       assert(!(await page.evaluate(() => window.fixture.calls.some(({action}) => action === "applyBatch"))));
       await update.press("Enter");
       await page.locator("#batch-preview[open]").waitFor();
+      await page.keyboard.press("Tab");
       await page.keyboard.press("Tab");
       await page.keyboard.press("Tab");
       await focused(page, "#batch-apply");
@@ -834,7 +1119,8 @@ test("palette actions, keyboard focus and localization", async (suite) => {
           assert.equal(await control("register-local").innerText(), strings.register_folder);
           assert.equal(await control("update-label").innerText(), strings.updates_count.replace("{count}", "1"));
           assert(await page.getByRole("checkbox", {name: strings.updates_count.replace("{count}", "1")}).isVisible());
-          assert(await control(width <= 410 ? "check-compact" : "check-label").isVisible());
+          assert.equal(await control("check").innerText(), "");
+          assert.equal(await control("check").getAttribute("title"), strings.check_updates);
 
           assert.equal(await control("guide-open-market").innerText(), strings.guide_open_market);
           await control("guide-skip").press("Tab");
@@ -899,7 +1185,7 @@ test("palette actions, keyboard focus and localization", async (suite) => {
           await control("source-url").press("Escape");
           await focused(page, "#sources");
 
-          await page.locator('[data-entry="catalog/Another/GearTool"]').press("Enter");
+          await page.locator('button[data-entry="catalog/Another/GearTool"]').press("Enter");
           const install = page.getByRole("button", {name: strings.install, exact: true});
           const fromPackage = strings.install_package.replace("{name}", "GearTool.zip").replace("{repo}", "Another/GearTool");
           assert.equal(await control("install-disclosure").innerText(), fromPackage + " " + strings.install_effects);
@@ -1064,7 +1350,7 @@ test("palette actions, keyboard focus and localization", async (suite) => {
             window.fixture.publish();
           });
           assert.equal(await control("check").getAttribute("aria-disabled"), "true");
-          assert.equal(await control(width <= 410 ? "check-compact" : "check-label").innerText(),
+          assert.equal(await control("check").getAttribute("aria-label"),
             words[language === "ru" ? "en" : "ru"].checking);
           assert.equal(await page.locator("#check .icon").evaluate((icon) => getComputedStyle(icon).animationName), "none");
           await page.evaluate(() => {

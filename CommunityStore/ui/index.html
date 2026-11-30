@@ -23,8 +23,43 @@
     <div id="toolbar" class="toolbar">
       <div class="search" role="search"><i class="icon search-icon" aria-hidden="true"></i><input id="search" type="search" aria-keyshortcuts="Meta+F Control+F" data-i18n-aria-label="search" data-i18n-placeholder="search_placeholder"></div>
       <label id="update-filter" class="inline"><input id="updates-only" type="checkbox"><span id="update-label"></span></label>
-      <button id="sources" class="control" type="button" hidden><i class="icon boxes" aria-hidden="true"></i><span data-i18n="sources"></span></button>
-      <button id="check" class="control" type="button"><i class="icon refresh-cw" aria-hidden="true"></i><span id="check-label" data-i18n="check_updates"></span><span id="check-compact" class="narrow" data-i18n="check_short"></span></button>
+      <button id="sources" class="control" type="button" data-i18n-title="sources" data-i18n-aria-label="sources" hidden><i class="icon boxes" aria-hidden="true"></i></button>
+      <button id="check" class="control" type="button"><i class="icon refresh-cw" aria-hidden="true"></i></button>
+    </div>
+    <div class="toolbar" id="market-filters" hidden>
+      <button type="button" id="source-scope" hidden></button>
+      <div class="filter-picker">
+        <div class="filter-field">
+          <span class="filter-chips"></span>
+          <input id="author-filter" type="text" role="combobox" autocomplete="off" aria-autocomplete="list"
+            aria-expanded="false" aria-controls="author-filter-options" data-i18n-aria-label="author" data-i18n-placeholder="all_authors">
+        </div>
+        <div class="filter-popup" hidden>
+          <div id="author-filter-options" role="listbox" aria-multiselectable="true" data-i18n-aria-label="author"></div>
+          <div class="filter-empty" role="status" data-i18n="filter_no_matches" hidden></div>
+        </div>
+      </div>
+      <div class="filter-picker">
+        <div class="filter-field">
+          <span class="filter-chips"></span>
+          <input id="topic-filter" type="text" role="combobox" autocomplete="off" aria-autocomplete="list"
+            aria-expanded="false" aria-controls="topic-filter-options" data-i18n-aria-label="repository_tag" data-i18n-placeholder="all_topics">
+        </div>
+        <div class="filter-popup" hidden>
+          <div id="topic-filter-options" role="listbox" aria-multiselectable="true" data-i18n-aria-label="repository_tag"></div>
+          <div class="filter-empty" role="status" data-i18n="filter_no_matches" hidden></div>
+        </div>
+      </div>
+      <label class="market-sort-control"><span data-i18n="sort_by"></span>
+        <select id="market-sort">
+        <option value="stars-desc" data-i18n="sort_stars_desc"></option>
+        <option value="stars-asc" data-i18n="sort_stars_asc"></option>
+        <option value="release-desc" data-i18n="sort_release_desc"></option>
+        <option value="release-asc" data-i18n="sort_release_asc"></option>
+        <option value="name-asc" data-i18n="sort_name_asc"></option>
+        <option value="name-desc" data-i18n="sort_name_desc"></option>
+        </select>
+      </label>
     </div>
   </header>
   <main>
@@ -98,57 +133,63 @@
           <button id="github-profile" type="button" data-i18n="github_profile_retry" hidden></button>
         </div>
       </section>
-      <div class="settings-column">
-        <section class="settings-section">
-          <label class="setting-row"><span data-i18n="language"></span> <select id="language">
-            <option value="system" data-i18n="system_language"></option>
-            <option value="ru" lang="ru" data-i18n="language_ru"></option>
-            <option value="en" lang="en" data-i18n="language_en"></option>
+      <section class="settings-section">
+        <h2 data-i18n="release_checks"></h2>
+        <div class="release-check-fields">
+          <label><span data-i18n="automatic"></span><input type="checkbox" class="run-toggle" id="automatic"></label>
+          <label><span data-i18n="interval"></span><select id="interval">
+            <option value="15" data-i18n="interval_15"></option><option value="30" data-i18n="interval_30"></option>
+            <option value="60" data-i18n="interval_60"></option><option value="120" data-i18n="interval_120"></option>
           </select></label>
-        </section>
-        <section class="settings-section">
-          <h2 data-i18n="release_checks"></h2>
-          <div class="release-check-fields">
-            <label><span data-i18n="automatic"></span><input type="checkbox" class="run-toggle" id="automatic"></label>
-            <label><span data-i18n="interval"></span><select id="interval">
-              <option value="15" data-i18n="interval_15"></option><option value="30" data-i18n="interval_30"></option>
-              <option value="60" data-i18n="interval_60"></option><option value="120" data-i18n="interval_120"></option>
-            </select></label>
+        </div>
+      </section>
+      <section class="settings-section">
+        <label class="setting-row"><span data-i18n="language"></span> <select id="language">
+          <option value="system" data-i18n="system_language"></option>
+          <option value="ru" lang="ru" data-i18n="language_ru"></option>
+          <option value="en" lang="en" data-i18n="language_en"></option>
+          <option value="fr" lang="fr" data-i18n="language_fr"></option>
+          <option value="de" lang="de" data-i18n="language_de"></option>
+          <option value="pt-BR" lang="pt-BR" data-i18n="language_pt-BR"></option>
+          <option value="zh-Hans" lang="zh-Hans" data-i18n="language_zh-Hans"></option>
+        </select></label>
+      </section>
+      <section class="settings-section">
+        <h2>Fusion</h2>
+        <button id="native" type="button" data-i18n="open_native"></button>
+      </section>
+      <section class="settings-section">
+        <h2 data-i18n="profiles"></h2>
+        <button id="profile-export" type="button" data-i18n="profile_export"></button>
+        <button id="profile-import" type="button" data-i18n="profile_import"></button>
+      </section>
+      <section class="settings-section">
+        <h2 data-i18n="diagnostics"></h2>
+        <p data-i18n="diagnostics_help"></p>
+        <button id="export-logs" type="button" data-i18n="export_logs"></button>
+      </section>
+      <section class="settings-section settings-developers">
+        <h2 data-i18n="developers"></h2>
+        <div class="developer-resources">
+          <div>
+            <p data-i18n="developer_prepare"></p>
+            <a id="publisher-guide" class="external-link" data-external><span data-i18n="publisher_guide"></span><i class="icon external" aria-hidden="true"></i></a>
           </div>
-        </section>
-      </div>
-      <div class="settings-column">
-        <section class="settings-section">
-          <h2>Fusion</h2>
-          <button id="native" type="button" data-i18n="open_native"></button>
-        </section>
-        <section class="settings-section">
-          <h2 data-i18n="profiles"></h2>
-          <button id="profile-export" type="button" data-i18n="profile_export"></button>
-          <button id="profile-import" type="button" data-i18n="profile_import"></button>
-        </section>
-        <section class="settings-section">
-          <h2 data-i18n="diagnostics"></h2>
-          <p data-i18n="diagnostics_help"></p>
-          <button id="export-logs" type="button" data-i18n="export_logs"></button>
-        </section>
-        <section class="settings-section">
-          <h2 data-i18n="developers"></h2>
-          <p data-i18n="developer_prepare"></p>
-          <a id="publisher-guide" class="external-link" data-external><span data-i18n="publisher_guide"></span><i class="icon external" aria-hidden="true"></i></a>
-          <p data-i18n="developer_review"></p>
-          <a id="request-source" class="external-link" data-external><span data-i18n="request_source"></span><i class="icon external" aria-hidden="true"></i></a>
-        </section>
-        <section class="settings-section">
-          <h2 id="store-version"></h2>
-          <div class="settings-links">
-            <a class="external-link" href="https://github.com/4FusionLab/CommunityStore" data-external><span data-i18n="repository"></span><i class="icon external" aria-hidden="true"></i></a>
-            <a class="external-link" href="https://t.me/+cRQrRpr5pzE2MGU6" data-external><span data-i18n="community_chat"></span><i class="icon external" aria-hidden="true"></i></a>
+          <div>
+            <p data-i18n="developer_review"></p>
+            <a id="request-source" class="external-link" data-external><span data-i18n="request_source"></span><i class="icon external" aria-hidden="true"></i></a>
           </div>
-          <p id="store-update-disabled" hidden></p>
-          <button id="guide-replay" type="button" class="link" data-i18n="guide_replay" aria-controls="store-guide"></button>
-        </section>
-      </div>
+        </div>
+      </section>
+      <section class="settings-section settings-about">
+        <h2 id="store-version"></h2>
+        <div class="settings-links">
+          <a class="external-link" href="https://github.com/4FusionLab/CommunityStore" data-external><span data-i18n="repository"></span><i class="icon external" aria-hidden="true"></i></a>
+          <a class="external-link" href="https://t.me/+cRQrRpr5pzE2MGU6" data-external><span data-i18n="community_chat"></span><i class="icon external" aria-hidden="true"></i></a>
+        </div>
+        <p id="store-update-disabled" hidden></p>
+        <button id="guide-replay" type="button" class="link" data-i18n="guide_replay" aria-controls="store-guide"></button>
+      </section>
     </section>
   </main>
   <div class="palette-bottom">
@@ -200,7 +241,10 @@
       <form method="dialog"><button data-i18n="close"></button></form>
     </div>
     <p id="source-help" data-i18n="source_owner_help"></p>
-    <ul id="source-list" class="source-list"></ul>
+    <div id="source-list" class="source-list">
+      <details id="default-sources"><summary data-i18n="default_sources"></summary><ul id="trusted-list"></ul></details>
+      <ul id="custom-list"></ul>
+    </div>
     <p id="source-notice" role="status" hidden></p>
     <form id="add-owner">
       <label for="source-url" data-i18n="github_url"></label>
@@ -234,6 +278,7 @@
       <h1 id="confirm-title" tabindex="-1"></h1>
       <div class="confirm-copy" role="region" tabindex="0" aria-labelledby="confirm-title">
         <p id="confirm-text"></p>
+        <div id="confirm-notes"></div>
         <fieldset id="packages" hidden><legend data-i18n="release_zip"></legend></fieldset>
       </div>
       <div class="dialog-actions"><button value="cancel" autofocus data-i18n="cancel"></button><button id="confirm-action" value="apply" class="primary"></button></div>

@@ -193,6 +193,25 @@ class StoreIntegrationTests(unittest.TestCase):
             target(*args)
         self.fail("Worker events and timers did not settle")
 
+    def test_marketplace_sort_persists_across_restart(self):
+        self.assertEqual(self.start()["settings"]["marketSort"], "stars-desc")
+        self.send("setMarketSort", order="release-asc")
+        self.runtime.stop(None)
+        self.assertEqual(self.start()["settings"]["marketSort"], "release-asc")
+        self.assertEqual(self.send("setMarketSort", order="invalid")["settings"]["marketSort"], "release-asc")
+
+    def test_hidden_sources_persist_until_shown_or_removed(self):
+        self.start()
+        self.send("addOwner", url="ACDC4Robot")
+        for owner in ("4FusionLab", "ACDC4Robot"):
+            self.send("setOwnerHidden", url=owner.upper(), hidden=True)
+        self.drain()
+        self.runtime.stop(None)
+        self.assertEqual(self.start()["settings"]["hiddenOwners"], ["4fusionlab", "acdc4robot"])
+        self.assertEqual(self.send("setOwnerHidden", url="4FusionLab", hidden=False)["settings"]["hiddenOwners"],
+                         ["acdc4robot"])
+        self.assertEqual(self.send("removeOwner", url="ACDC4Robot")["settings"]["hiddenOwners"], [])
+
     def test_remote_default_sources_preserve_personal_subscriptions_and_last_valid_cache(self):
         (self.data / "settings.json").write_text(json.dumps({"owners": ["4fusionlab", "ACDC4Robot"]}))
         self.fetch_trusted.return_value = ("4FusionLab", "906grown", "ACDC4Robot")
@@ -230,6 +249,19 @@ class StoreIntegrationTests(unittest.TestCase):
         self.assertNotIn("906grown/gridfinity-fusion360", {entry["repo"] for entry in state["catalog"]})
         self.assertEqual(self.send("removeOwner", url="acdc4robot")["settings"]["owners"],
                          ["4FusionLab", "CustomSource"])
+
+    def test_expanded_directory_survives_offline_restart(self):
+        owners = tuple(f"Owner{i}" for i in range(48))
+        self.fetch_trusted.return_value = owners
+        self.start()
+        self.drain()
+        self.assertEqual(self.send("state")["settings"]["trustedOwners"], list(owners))
+        self.runtime.stop(None)
+        self.fetch_trusted.side_effect = OSError("offline")
+        state = self.start()
+        self.assertEqual(state["settings"]["trustedOwners"], list(owners))
+        self.drain()
+        self.assertEqual(self.send("state")["settings"]["owners"], list(owners))
 
     def send(self, action, **data):
         event = SimpleNamespace(action=f"communityStore:{action}", data=json.dumps(data))
@@ -338,15 +370,25 @@ class StoreIntegrationTests(unittest.TestCase):
             self.send("openRemovalArchive")
             open_folder.assert_called_once_with(managed_archive)
 
-    def test_palette_centers_and_fits_display_on_first_open(self):
+    def test_palette_fits_small_screens_without_moving_on_focus(self):
+        self.palette.width, self.palette.height = 1000, 780
         self.start()
         self.drain()
         self.send("state", display={"left": -900, "top": 24, "width": 900, "height": 700})
-        self.palette.setPosition.assert_called_once_with(-876, 48)
+        self.palette.setPosition.assert_not_called()
         self.palette.setSize.assert_called_with(852, 652)
         self.store.open_handler.notify(None)
         self.send("state", display={"left": 0, "top": 0, "width": 1600, "height": 1000})
-        self.palette.setPosition.assert_called_once()
+        self.palette.setPosition.assert_not_called()
+        self.palette.setSize.assert_called_once_with(852, 652)
+
+    def test_focus_preserves_restored_palette_size(self):
+        self.palette.width, self.palette.height = 720, 620
+        self.start()
+        self.drain()
+        self.send("state", display={"width": 1600, "height": 1000})
+        self.palette.setPosition.assert_not_called()
+        self.palette.setSize.assert_not_called()
 
     def test_guide_reset_persists_and_keeps_other_preferences(self):
         self.start()
@@ -406,6 +448,42 @@ class StoreIntegrationTests(unittest.TestCase):
         changed = self.send("applyProfile", token=plan["token"], selected={repo: ""})
         self.assertTrue(changed["installed"][0]["startup"])
         self.assertEqual(changed["installed"][0]["target"], "v1.0.0")
+
+    def test_profile_uses_index_for_both_targets_even_after_an_external_rate_limit(self):
+        self.start()
+        self.drain()
+        repo = "4FusionLab/ExporTo"
+        self.github.versions[repo] = "2.0.0"
+        entry = releases.latest({"repo": repo, "name": "ExporTo"}, with_history=True)
+        self.pages_index.return_value = {"4FusionLab": [{"source": {"repo": repo}, "release": entry}]}
+        indexed = {"repo": repo.lower(), "manifestId": "ExporTo-test-id",
+                   "installTarget": "v1.0.0", "updateTarget": "Latest"}
+        external = {"repo": "Other/Tool", "manifestId": "external-id",
+                    "installTarget": "Latest", "updateTarget": "Latest"}
+        doc = {"format": "fusion-community-store-profile", "schemaVersion": 1, "kind": "collection",
+               "name": "Mixed", "addins": [external, indexed]}
+        picker = self.ui.createFileDialog.return_value
+        path = self.root / "mixed.json"
+        picker.filename, picker.showOpen.return_value = str(path), 1
+        path.write_text(json.dumps(doc))
+        with patch.object(releases, "latest", side_effect=releases.RateLimited()) as direct:
+            self.send("importProfile")
+            self.drain()
+            direct.assert_called_once()
+            self.assertEqual(direct.call_args.args[0]["repo"], external["repo"])
+            rows = self.send("state")["profilePreview"]["rows"]
+            self.assertEqual([row["action"] for row in rows], ["skip", "install"])
+
+        doc["addins"] = [indexed]
+        for key in ("installTarget", "updateTarget"):
+            with self.subTest(key=key):
+                doc["addins"] = [{**indexed, key: "v9.0.0"}]
+                path.write_text(json.dumps(doc))
+                with patch.object(releases, "latest", return_value=entry) as direct:
+                    self.send("importProfile")
+                    self.drain()
+                    direct.assert_called_once()
+                    self.assertEqual(self.send("state")["profilePreview"]["rows"][0]["action"], "skip")
 
     def test_partial_collection_settings_preview_staleness_and_invalid_files(self):
         self.start()
@@ -559,6 +637,24 @@ class StoreIntegrationTests(unittest.TestCase):
         self.pages_index.return_value = {"4FusionLab": []}
         self.assertEqual(self.check()["catalog"], [])
 
+    def test_sign_in_persists_refresh_pair_and_restores_it_without_exposing_secrets(self):
+        self.start()
+        pair = github_auth.Tokens("fixture_access", "fixture_refresh", 4102444800, 4202444800)
+        with patch.object(github_auth, "authorize", return_value=pair):
+            self.send("githubSignIn")
+            self.drain()
+        encoded = self.vault.save.call_args.args[0]
+        self.assertEqual(github_auth.Tokens.decode(encoded), pair)
+        self.runtime.stop(None)
+        self.vault.load.return_value = encoded
+        state = self.start()
+        self.assertTrue(state["github"]["connected"])
+        self.assertEqual(self.store.github_session.tokens, pair)
+        for secret in (pair.access, pair.refresh):
+            self.assertNotIn(secret, json.dumps(state))
+            for path in self.data.glob("*.json"):
+                self.assertNotIn(secret, path.read_text())
+
     def test_catalog_recovers_from_network_and_session_failures(self):
         self.start()
         path = "/users/4FusionLab/repos"
@@ -573,7 +669,7 @@ class StoreIntegrationTests(unittest.TestCase):
         self.assertEqual(self.check()["discoveryErrors"], {})
 
         token = "fixture_token"
-        with patch.object(github_auth, "authorize", return_value=token):
+        with patch.object(github_auth, "authorize", return_value=github_auth.Tokens(token)):
             self.send("githubSignIn")
             self.drain()
         state = self.send("state")

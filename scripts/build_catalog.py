@@ -12,7 +12,7 @@ from http.client import HTTPException
 from urllib.error import HTTPError
 from urllib.parse import quote
 
-from CommunityStore import media, pages_catalog, releases, trusted_stores
+from CommunityStore import github_auth, media, pages_catalog, releases, trusted_stores
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -165,12 +165,10 @@ def publish_artwork(catalogs, output):
 
 def build(output):
     token = os.environ.get("GITHUB_TOKEN")
-    session = releases.GitHubSession(token) if token else None
+    session = releases.GitHubSession(github_auth.Tokens(token)) if token else None
     with releases.use_session(session):
         directory = json.loads((ROOT / trusted_stores.FILENAME).read_text(encoding="utf-8"))
-        owners = trusted_stores.parse(directory)
-        additional = trusted_stores.parse({**directory, "owners": directory.get("additionalOwners", [])})
-        catalogs, count, stars = build_catalog(trusted_stores.merge_owners(owners, additional))
+        catalogs, count, stars = build_catalog(trusted_stores.parse(directory))
     output.mkdir(parents=True)
     publish_artwork(catalogs, output / "artwork")
     for (platform, arch), owners in catalogs.items():

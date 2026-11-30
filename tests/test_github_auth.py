@@ -1,4 +1,6 @@
 import io
+import time
+from concurrent.futures import ThreadPoolExecutor
 import os
 import sys
 import unittest
@@ -36,15 +38,25 @@ class DeviceFlowTests(unittest.TestCase):
             self.post = post
             return github_auth.authorize(self.client_id, self.cancelled, self.show_code)
 
-    def test_device_flow_waits_and_requests_no_scopes_or_client_secret(self):
+    def test_device_flow_waits_and_requests_only_offline_access(self):
         result = self.authorize(self.device, {"error": "authorization_pending"},
                                 {"error": "slow_down", "interval": 12}, self.token_response)
-        self.assertEqual(result, self.bearer)
+        self.assertEqual(result.access, self.bearer)
         self.show_code.assert_called_once_with(self.device["user_code"])
         self.assertEqual([call.args[0] for call in self.cancelled.wait.call_args_list], [5, 5, 12])
-        self.assertEqual(self.post.call_args_list[0].kwargs, {"client_id": self.client_id, "scope": ""})
+        self.assertEqual(self.post.call_args_list[0].kwargs, {"client_id": self.client_id, "scope": "offline_access"})
         for call in self.post.call_args_list[1:]:
             self.assertEqual(set(call.kwargs), {"client_id", "device_code", "grant_type"})
+
+    def test_device_flow_preserves_both_expirations_and_only_allows_offline_access(self):
+        data = {**self.token_response, "scope": "offline_access", "expires_in": 10,
+                "refresh_token": uuid4().hex, "refresh_token_expires_in": 100}
+        with patch.object(github_auth.time, "time", return_value=2000):
+            result = self.authorize(self.device, data)
+        self.assertEqual(result, github_auth.Tokens(self.bearer, data["refresh_token"], 2010, 2100))
+        self.assertEqual(github_auth.Tokens.decode(result.encode()), result)
+        with self.assertRaises(github_auth.AuthorizationError):
+            self.authorize(self.device, {**data, "scope": "offline_access repo"})
 
     def test_cancel_stops_polling_and_expired_codes_are_never_polled(self):
         self.cancelled.wait.side_effect = lambda _: True
@@ -86,7 +98,7 @@ class CatalogSessionTests(unittest.TestCase):
 
     def setUp(self):
         self.bearer = uuid4().hex
-        self.session = releases.GitHubSession(self.bearer)
+        self.session = releases.GitHubSession(github_auth.Tokens(self.bearer))
 
     def test_profile_uses_current_token_and_returns_only_public_display_fields(self):
         body = b'{"login":"octocat","name":" Mona ","avatar_url":"https://avatars.githubusercontent.com/u/1?v=4","email":"private"}'
@@ -170,6 +182,78 @@ class CatalogSessionTests(unittest.TestCase):
             releases.request(self.METADATA, releases.GITHUB_JSON)
             signed.assert_called_once()
             guest.assert_called_once()
+
+
+class TokenRotationTests(unittest.TestCase):
+    def setUp(self):
+        self.now = int(time.time())
+        self.tokens = github_auth.Tokens("old_access", "old_refresh", self.now + 300, self.now + 3600)
+        self.vault = Mock()
+        self.session = releases.GitHubSession(self.tokens, "client", self.vault)
+        self.rotated = {"access_token": "new_access", "refresh_token": "new_refresh", "expires_in": 600,
+                        "refresh_token_expires_in": 7200, "scope": "", "token_type": "bearer"}
+
+    def request(self):
+        with releases.use_session(self.session):
+            return releases.request(CatalogSessionTests.METADATA, releases.GITHUB_JSON)
+
+    def test_concurrent_requests_rotate_expired_token_once_and_persist_before_use(self):
+        self.session.tokens = github_auth.Tokens("old_access", "old_refresh", self.now - 1, self.now + 3600)
+        def accept(request):
+            self.assertEqual(request.get_header("Authorization"), "Bearer new_access")
+            saved = github_auth.Tokens.decode(self.vault.save.call_args.args[0])
+            self.assertEqual(saved, self.session.tokens)
+            self.assertEqual(saved.refresh, "new_refresh")
+            return SimpleNamespace(headers={})
+        with (patch.object(github_auth, "_post", return_value=self.rotated) as post,
+              patch.object(releases, "_open_metadata", side_effect=accept),
+              ThreadPoolExecutor(max_workers=4) as pool):
+            list(pool.map(lambda _: self.request(), range(4)))
+        post.assert_called_once_with("oauth/access_token", grant_type="refresh_token",
+                                     client_id="client", refresh_token="old_refresh")
+        self.vault.save.assert_called_once()
+
+    def test_401_retries_original_request_with_new_access_token(self):
+        headers = []
+        def accept(request):
+            headers.append(request.get_header("Authorization"))
+            if len(headers) == 1:
+                raise HTTPError(request.full_url, 401, "", {}, None)
+            return SimpleNamespace(headers={})
+        with (patch.object(github_auth, "_post", return_value=self.rotated) as post,
+              patch.object(releases, "_open_metadata", side_effect=accept)):
+            self.request()
+        self.assertEqual(headers, ["Bearer old_access", "Bearer new_access"])
+        self.assertEqual(post.call_count, 1)
+        self.assertFalse(self.session.ended.is_set())
+
+    def test_network_failure_preserves_credentials_and_rejected_refresh_ends_session(self):
+        with (patch.object(releases, "_open_metadata", side_effect=HTTPError("", 401, "", {}, None)),
+              patch.object(github_auth, "_post", side_effect=[TimeoutError(), {"error": "bad_refresh_token"}]) as post):
+            for _ in range(2):
+                with self.assertRaises(OSError):
+                    self.request()
+            self.assertEqual(post.call_count, 1)
+            self.assertEqual(self.session.tokens, self.tokens)
+            self.assertFalse(self.session.ended.is_set())
+            self.session.refresh_retry_at = 0
+            with self.assertRaises(releases.SessionEnded):
+                self.request()
+        self.assertTrue(self.session.ended.is_set())
+        self.vault.save.assert_not_called()
+
+    def test_vault_failure_retries_saving_rotated_pair_without_reusing_old_refresh_token(self):
+        self.vault.save.side_effect = [credentials.CredentialError(), None]
+        self.session.tokens = github_auth.Tokens("old_access", "old_refresh", self.now - 1, self.now + 3600)
+        with (patch.object(github_auth, "_post", return_value=self.rotated) as post,
+              patch.object(releases, "_open_metadata", return_value=SimpleNamespace(headers={}))):
+            with self.assertRaises(OSError):
+                self.request()
+            self.session.refresh_retry_at = 0
+            self.request()
+        self.assertEqual(self.vault.save.call_count, 2)
+        self.assertEqual(post.call_count, 1)
+        self.assertEqual(self.session.tokens.refresh, "new_refresh")
 
 
 class CredentialStoreTests(unittest.TestCase):

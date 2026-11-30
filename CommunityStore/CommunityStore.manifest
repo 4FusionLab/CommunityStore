@@ -5,7 +5,11 @@
   "author": "4FusionLab",
   "description": {
     "": "Browse GitHub releases and manage Fusion add-ins.",
-    "1049": "Просматривайте релизы GitHub и управляйте аддинами Fusion."
+    "1049": "Просматривайте релизы GitHub и управляйте аддинами Fusion.",
+    "1036": "Parcourez les versions GitHub et gérez vos compléments Fusion.",
+    "1031": "Durchsuchen Sie GitHub-Releases und verwalten Sie Ihre Fusion-Zusatzmodule.",
+    "1046": "Explore versões no GitHub e gerencie os suplementos do Fusion.",
+    "2052": "浏览 GitHub 发行版并管理 Fusion 插件。"
   },
   "version": "1.0.0",
   "runOnStartup": true,

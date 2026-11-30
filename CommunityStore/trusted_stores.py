@@ -25,11 +25,12 @@ def parse(data):
     if (not isinstance(data, dict) or type(data.get("schemaVersion")) is not int
             or data["schemaVersion"] != 1):
         raise ValueError("Invalid trusted sources schema")
-    owners = data.get("owners")
-    if (not isinstance(owners, list) or len(owners) > MAX_OWNERS
-            or any(not isinstance(owner, str) or not ORG.fullmatch(owner) for owner in owners)):
-        raise ValueError("Invalid trusted GitHub owners")
-    return tuple(merge_owners(owners))
+    groups = (data.get("owners"), data.get("additionalOwners", []))
+    for owners in groups:
+        if (not isinstance(owners, list) or len(owners) > MAX_OWNERS
+                or any(not isinstance(owner, str) or not ORG.fullmatch(owner) for owner in owners)):
+            raise ValueError("Invalid trusted GitHub owners")
+    return tuple(merge_owners(*groups))
 
 
 def fetch():

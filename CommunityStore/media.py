@@ -12,6 +12,8 @@ from urllib.parse import quote, unquote, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import uuid4
 
+from .localization import LANGUAGES
+
 IMAGE_LIMIT = 1024 * 1024
 README_LIMIT = 96 * 1024
 CACHE_LIMIT = 50 * 1024 * 1024
@@ -222,8 +224,40 @@ class ArtworkCache:
                 return self.image(f"https://{AVATAR_HOST}{parsed.path}?s=96&{parsed.query}", {AVATAR_HOST}, ttl=AVATAR_TTL)
         return None
 
+    def indexed_artwork(self, base, locales, language, details, *, publish_readme=None):
+        fields = locales.get(language, locales.get("en", {}))
+        hosts = {urlsplit(base).netloc}
+
+        def url(field, extension):
+            name = fields.get(field)
+            if isinstance(name, str) and re.fullmatch(r"[0-9a-f]{64}\." + extension, name):
+                return base + "artwork/" + name
+            return None
+
+        result = {}
+        if details:
+            text_url = url("text", "txt")
+            payload = self.read(text_url, hosts) if text_url else None
+            documentation = ({"about": payload.decode("utf-8-sig", errors="replace"), "readme": fields["readme"]}
+                             if payload and fields.get("readme") else {"readmeUnavailable": True})
+            if publish_readme:
+                publish_readme(documentation)
+            else:
+                result.update(documentation)
+            if fields.get("readmePaths"):
+                result["readmePaths"] = fields["readmePaths"]
+        image_fields = ["icon", "shot0"]
+        if details:
+            image_fields += ["shot1", "shot2", *(f"readmeShot{i}" for i in range(4))]
+        for field in image_fields:
+            asset = "thumbnail" if field == "shot0" and not details and fields.get("thumbnail") else field
+            if image_url := url(asset, "(?:png|jpeg|webp)"):
+                if data := self.image(image_url, hosts):
+                    result[field] = data
+        return result
+
     def readme(self, raw, language):
-        names = ("README.ru.md", "README.md") if language == "ru" else ("README.md",)
+        names = (f"README.{language}.md", "README.md") if language in LANGUAGES and language != "en" else ("README.md",)
         for name in names:
             data = self.read(raw + name, {RAW_HOST})
             if data:

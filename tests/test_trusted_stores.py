@@ -12,7 +12,8 @@ class TrustedStoresTests(unittest.TestCase):
     def test_public_config_is_valid_and_outside_shipped_paths(self):
         root = Path(__file__).resolve().parents[1]
         data = json.loads((root / trusted_stores.FILENAME).read_text(encoding="utf-8"))
-        self.assertIsInstance(trusted_stores.parse(data), tuple)
+        self.assertEqual(trusted_stores.parse(data), tuple(trusted_stores.merge_owners(
+            data["owners"], data["additionalOwners"])))
         self.assertFalse(any(Path(trusted_stores.FILENAME).match(path)
                              for path in (root / ".github/release-paths.txt").read_text().splitlines()
                              if path and not path.startswith("#")))
@@ -21,7 +22,12 @@ class TrustedStoresTests(unittest.TestCase):
         self.assertEqual(trusted_stores.parse({"schemaVersion": 1, "owners": ["Example", "example", "Other"]}),
                          ("Example", "Other"))
         self.assertEqual(trusted_stores.parse({"schemaVersion": 1, "owners": []}), ())
+        self.assertEqual(trusted_stores.parse({"schemaVersion": 1, "owners": ["One", "Two"],
+                                               "additionalOwners": ["two", "Three"]}), ("One", "Two", "Three"))
         for data in (
+            {"schemaVersion": 1, "owners": [], "additionalOwners": None},
+            {"schemaVersion": 1, "owners": [], "additionalOwners": ["invalid/login"]},
+            {"schemaVersion": 1, "owners": [], "additionalOwners": ["owner"] * (trusted_stores.MAX_OWNERS + 1)},
             None, {"schemaVersion": True, "owners": []}, {"schemaVersion": 2, "owners": []},
             {"schemaVersion": 1, "owners": "Example"}, {"schemaVersion": 1, "owners": ["Example", 7]},
             {"schemaVersion": 1, "owners": ["Example", "https://github.com/Other"]},

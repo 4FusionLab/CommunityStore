@@ -18,7 +18,8 @@ class LocalizationTests(unittest.TestCase):
         self.addCleanup(i18n.system_language.cache_clear)
 
     def test_mac_uses_display_language_and_defaults_to_english(self):
-        for display, expected in (("ru-RU", "ru"), ("en-GB", "en"), ("de-DE", "en")):
+        for display, expected in (("ru-RU", "ru"), ("en-GB", "en"), ("de-DE", "de"), ("fr-CA", "fr"),
+                                  ("pt_BR", "pt-BR"), ("zh-CN", "zh-Hans"), ("it-IT", "en")):
             with self.subTest(display=display):
                 i18n.system_language.cache_clear()
                 preferences = plistlib.dumps({"AppleLanguages": [display, "ru"], "AppleLocale": "ru_RU"})
@@ -43,17 +44,23 @@ class LocalizationTests(unittest.TestCase):
             self.assertEqual(i18n.selected_language(), "en")
 
     def test_catalog_keys_and_placeholders_match(self):
-        english, russian = (i18n.catalog(language) for language in i18n.LANGUAGES)
-        self.assertEqual(english.keys(), russian.keys())
+        english = i18n.catalog("en")
         formatter = Formatter()
-        for key, text in english.items():
-            with self.subTest(key=key):
-                fields_en = {field for _, field, _, _ in formatter.parse(text) if field}
-                fields_ru = {field for _, field, _, _ in formatter.parse(russian[key]) if field}
-                self.assertEqual(fields_en, fields_ru)
+        def fields(text):
+            return sorted(field for _, field, _, _ in formatter.parse(text) if field)
+        self.assertEqual(set(i18n.LANGUAGES), {p.stem for p in i18n.CATALOGS.glob("*.json")})
+        for language in i18n.LANGUAGES:
+            words = i18n.catalog(language)
+            self.assertEqual(english.keys(), words.keys(), language)
+            for key, text in words.items():
+                with self.subTest(language=language, key=key):
+                    self.assertTrue(text.strip())
+                    self.assertEqual(fields(english[key]), fields(text))
         palette = i18n.palette_catalog("en")
         html = (ROOT / "ui/index.html").read_text(encoding="utf-8")
         js = "\n".join(path.read_text(encoding="utf-8") for path in (ROOT / "ui").glob("*.js"))
+        options = re.findall(r'<option value="([^"]+)" lang="[^"]+" data-i18n="language_[^"]+"', html)
+        self.assertCountEqual(options, i18n.LANGUAGES)
         keys = set(re.findall(r'data-i18n(?:-[\w-]+)?="(\w+)"', html))
         keys.update(re.findall(r'\bt\("(\w+)"(?=[,)])', js))
         self.assertLessEqual(keys, palette.keys())

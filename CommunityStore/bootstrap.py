@@ -1,4 +1,5 @@
 """Select and recover a Community Store runtime without changing Fusion's entry files."""
+import hashlib
 import importlib
 import json
 import os
@@ -26,10 +27,6 @@ REQUIRED_RUNTIME = ("runtime.py", "bootstrap.py", "self_update.py", "config.py",
 def update_disabled(root):
     if root.absolute() != root.resolve():
         return Message("bootstrap.linked_folder")
-    for parent in (root, *root.parents):
-        marker = parent / ".git"
-        if marker.exists() or marker.is_symlink():
-            return Message("bootstrap.git_checkout")
     return ""
 
 
@@ -48,6 +45,12 @@ def slot_version(slot):
 
 def state_dir(root):
     directory = root / UPDATE_DIR
+    if any((parent / ".git").exists() for parent in (root, *root.parents)):
+        # Keep downloaded code outside the checkout and isolate each registration.
+        base = (Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local"))
+                if sys.platform == "win32" else Path.home() / "Library/Application Support")
+        installation = hashlib.sha256(os.fsencode(root.resolve())).hexdigest()
+        directory = base / "4FusionLab" / "CommunityStore" / "updates" / installation
     if redirected_directory(directory):
         raise OSError("Community Store update directory is a link")
     return directory
@@ -194,13 +197,12 @@ def select_runtime(directory, root, base_version, context):
     if state.get("trying"):
         notice = reject(state, state["trying"])
         save_state(directory, state)
-    startup = isinstance(context, dict) and context.get("IsApplicationStartup")
     pending = state.get("pending")
     if pending and version_key(slot_version(pending)) <= version_key(base_version):
         state["pending"] = None
         save_state(directory, state)
         pending = None
-    candidate = pending if startup and pending else state.get("active")
+    candidate = pending or state.get("active")
     while candidate and version_key(slot_version(candidate)) > version_key(base_version):
         version = slot_version(candidate)
         before_attempt = state.copy()

@@ -14,15 +14,17 @@ SOURCE = {"repo": REPO, "name": "CommunityStore", "id": bootstrap.PRODUCT_ID}
 def discover(root, current_version, cancelled):
     if bootstrap.update_disabled(root) or cancelled.is_set():
         return None
-    directory = bootstrap.state_dir(root)
-    state = bootstrap.read_state(directory)
     try:
         release = releases.github_json(f"repos/{REPO}/releases/latest")
     except HTTPError as error:
         if error.code == 404:
             return None
         raise
-    tag = release.get("tag_name", "")
+    return candidate(root, current_version, release.get("tag_name", ""), release)
+
+
+def candidate(root, current_version, tag, release):
+    state = bootstrap.read_state(bootstrap.state_dir(root))
     version = tag.removeprefix("v")
     if (release.get("draft") or release.get("prerelease") or not bootstrap.VERSION.fullmatch(version)
             or bootstrap.version_key(version) <= bootstrap.version_key(current_version)):
@@ -35,7 +37,8 @@ def discover(root, current_version, cancelled):
               if asset.get("name") == name and asset.get("browser_download_url") == url]
     if len(assets) != 1 or not re.fullmatch(r"sha256:[0-9a-f]{64}", assets[0].get("digest") or ""):
         raise ValueError(Message("self_update.missing_zip"))
-    return {"tag": tag, "version": version, "asset": assets[0]}
+    return {"tag": tag, "version": version, "asset": assets[0],
+            "notes": (release.get("body") or release.get("notes") or "")[:16000]}
 
 
 def stage(root, release, cancelled, *, progress=None):

@@ -190,7 +190,7 @@ const artworkObserver = new IntersectionObserver((entries) => {
 
 function artworkFor(row, kind) {
   const key = kind === "avatar" ? row.name : kind === "githubAvatar" ? row.login : row.repo;
-  const revision = row.avatar ?? (row.tag + "|" + state.language);
+  const revision = row.avatar ?? (row.tag + "|" + state.language + "|" + (row.artworkRevision || ""));
   const id = JSON.stringify([kind, key, revision]);
   if (!artworkCache.has(id)) {
     artworkCache.set(id, {kind, key, data: {}, listeners: new Map()});
@@ -381,8 +381,8 @@ function detailMedia(record, target, row, gallery) {
   initialPaint = false;
 }
 
-function detailDocumentation(about, record, root, open) {
-  const documentation = node("div", "detail-documentation");
+function detailDocumentation(container, record, root, open) {
+  const documentation = node("div", "detail-section detail-documentation");
   const loading = node("div");
   loading.id = "detail-readme-loading";
   const status = node("p", "detail-readme-status", t("readme_loading"));
@@ -397,7 +397,7 @@ function detailDocumentation(about, record, root, open) {
   readme.append(node("summary", "", t("read_more")));
   documentation.append(status, loading, readme);
   loading.append(skeleton);
-  about.append(documentation);
+  container.append(documentation);
   let mappedImages;
   watchArtwork(documentation, record, (data) => {
     if (data.about && data.readme) {
@@ -473,11 +473,14 @@ function renderDetails(local, entry, installations) {
   const installedVersion = local?.version;
   const releaseVersion = entry?.prerelease ? t("prerelease", {tag: entry.tag}) : entry?.tag;
   const byline = node("div", "detail-byline");
-  byline.append(node("span", "", (entry?.repo || local?.releaseRepo)?.split("/")[0] || t("local_details")));
+  const owner = repository?.split("/")[0];
+  byline.append(node("span", "", owner || t("local_details")));
   if (installedVersion || releaseVersion) byline.append(node("span", "version", installedVersion || releaseVersion));
   if (entry) byline.append(stars(entry));
   const author = local?.author?.trim() || entry?.author?.trim();
-  if (author) byline.append(node("span", "detail-author", t("addin_author", {author})));
+  if (author && author.toLowerCase() !== owner?.toLowerCase()) {
+    byline.append(node("span", "detail-author", t("addin_author", {author})));
+  }
   identity.append(title, byline);
   hero.append(imageSlot("addin-icon", "package", record, ["icon"], local?.self ? "assets/open-catalog.png" : ""),
     identity);
@@ -488,11 +491,8 @@ function renderDetails(local, entry, installations) {
   const gallery = node("section", "detail-section");
   gallery.hidden = true;
   gallery.append(node("h2", "", t("screenshots")), node("div", "screenshots"));
-  const about = node("section", "detail-section");
-  const blurb = entry && summary(entry.description);
-  if (entry) about.append(node("h2", "", t("about_addin")));
-  if (blurb) about.append(node("p", "", blurb));
-  about.hidden = !entry;
+  const blurb = (entry && summary(entry.description)) || local?.description?.trim();
+  const description = blurb ? [node("p", "detail-description", blurb)] : [];
 
   const facts = node("dl", "facts");
   const published = entry?.publishedAt && new Date(entry.publishedAt);
@@ -518,7 +518,6 @@ function renderDetails(local, entry, installations) {
   if (entry) {
     links.append(externalLink(t("show_release"), repo + "/releases/tag/" + encodeURIComponent(entry.tag)),
       externalLink(t("repository"), repo));
-    if (!entry.available && !entry.matches.length) about.append(node("p", "detail-note", t("compatibility_unavailable")));
   } else if (repo) {
     links.append(button(t("show_release"), "link", () => send("release", {key: local.key})),
       externalLink(t("repository"), repo));
@@ -527,8 +526,12 @@ function renderDetails(local, entry, installations) {
   report.dataset.detailFocus = "report";
   links.append(report);
   const disclosure = !local && entry.available && !entry.matches.length ? [installDisclosure(entry)] : [];
-  target.replaceChildren(header, ...disclosure, about, gallery, facts, notes, links);
-  const readme = record && detailDocumentation(about, record, root, Boolean(previousReadme?.open));
+  if (entry && !entry.available && !entry.matches.length) {
+    disclosure.push(node("p", "install-disclosure", t("compatibility_unavailable")));
+  }
+  target.replaceChildren(header, ...description, ...disclosure, gallery);
+  const readme = record && detailDocumentation(target, record, root, Boolean(previousReadme?.open));
+  target.append(facts, notes, links);
   if (record) detailMedia(record, hero, row, gallery);
   if (focusKey) focusDetailControl(focusKey);
   else if (focusSelector) {

@@ -2,6 +2,8 @@
 
 [Русская версия](DEVELOPMENT.ru.md)
 
+Install the Pages build dependency with `python -m pip install -r scripts/requirements-pages.txt` before running the offline tests or building the site. Pillow generates server-side thumbnails. Fusion uses its bundled Python runtime.
+
 ## Architecture
 
 - `CommunityStore/CommunityStore.py` and `bootstrap.py`: stable Fusion entry point and runtime selection. Both can load without `adsk`.
@@ -18,7 +20,7 @@ This project is initialized. Preserve its manifest UUID and Fusion command IDs. 
 
 ## Local validation
 
-The palette and native add-in messages share the English and Russian JSON catalogs in `CommunityStore/locales/`. Keep their keys and named placeholders in sync. Palette strings use the `ui.` prefix, with static labels marked using `data-i18n` in HTML. Fusion reads the add-in description directly from the manifest.
+The palette and native add-in messages share the English, Russian, French, German, Brazilian Portuguese and Simplified Chinese JSON catalogs in `CommunityStore/locales/`. Keep their keys and named placeholders in sync. Palette strings use the `ui.` prefix, with static labels marked using `data-i18n` in HTML. Fusion reads the add-in description directly from the manifest.
 
 The palette defaults to the current user's OS display language and falls back to English. **Settings → Display language** can override it immediately. The preference is saved in the Fusion profile.
 
@@ -60,7 +62,7 @@ For manual ZIP installation:
 
 ## Native acceptance checklist
 
-- With **System default** selected, verify Russian and English OS display languages and the English fallback. Switch manually between both languages, check the palette labels, action messages and native toolbar tooltip, then reopen the add-in and verify that the choice persists.
+- With **System default** selected, verify each supported OS display language and the English fallback. Switch manually through all supported languages, check the palette labels, action messages and native toolbar tooltip, then reopen the add-in and verify that the choice persists.
 
 - Install, start, stop and restart without duplicated controls or leaking handlers.
 - In **My Add-ins**, use the folder registration button to select a compatible add-in outside the Store and Fusion API directories. Verify that Fusion lists it at its original path and that Store can control running state and startup. Check that selecting the folder again reports the existing registration and that unlinking preserves the files.
@@ -84,9 +86,9 @@ For native acceptance on both platforms, export after a release check, open the 
 
 ## Optional GitHub sign-in
 
-The Marketplace source list is saved in the local Fusion profile. It is available in both anonymous and connected mode. Under **Settings → GitHub**, select **Sign in to GitHub**, open GitHub in the browser, and enter the code shown in the palette. **Sign out** removes the local token from macOS Keychain or Windows Credential Manager. To revoke the app's authorization on GitHub, use [Authorized OAuth Apps](https://github.com/settings/applications).
+The Marketplace source list is saved in the local Fusion profile. It is available in both anonymous and connected mode. Under **Settings → GitHub**, select **Sign in to GitHub**, open GitHub in the browser, and enter the code shown in the palette. **Sign out** removes the stored credentials from macOS Keychain or Windows Credential Manager. To revoke the app's authorization on GitHub, use [Authorized OAuth Apps](https://github.com/settings/applications).
 
-The product uses the public Client ID of the Community Store OAuth App from `CommunityStore/config.py`. To distribute your own fork, register your GitHub OAuth App and enable **Device Flow**. For a local test, you can instead set `COMMUNITY_STORE_GITHUB_CLIENT_ID` in the environment that launches Fusion. An expiring token requires a new sign-in after it expires. Device Flow requires no embedded client secret and the Store requests no scopes. [GitHub Device Flow](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#device-flow)
+The product uses the public Client ID of the Community Store OAuth App from `CommunityStore/config.py`. To distribute your own fork, register your GitHub OAuth App and enable **Device Flow**. For a local test, you can instead set `COMMUNITY_STORE_GITHUB_CLIENT_ID` in the environment that launches Fusion. Community Store requests only `offline_access`. It stores the access and refresh tokens together in the operating system vault. The next authenticated request renews an expired access token, and a 401 triggers one refresh and retry. Each exchange saves the rotated pair. If the refresh token expires or GitHub rejects it, sign in again. A previous installation with only an access token can keep using it until GitHub requires a new sign-in. [GitHub Device Flow](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#device-flow)
 
 On macOS and Windows, verify anonymous browsing, approval, cancellation, and persistence after restarting Fusion. Check that signing out returns to anonymous browsing with the same sources. Revoke authorization on GitHub and verify that the next catalog check returns to anonymous mode. Check that an anonymous rate-limit pause does not block a connected check, and that ZIP and image downloads carry no OAuth token.
 
@@ -102,11 +104,11 @@ GitHub loads the four issue forms from `.github/ISSUE_TEMPLATE/` on the default 
 
 The existing release check schedule also checks the latest stable release in the public `4FusionLab/CommunityStore` repository. When the release is newer than the running version, select **Update to** in the Community Store row under **My Add-ins**. Store downloads `CommunityStore-<version>.zip` and verifies the GitHub asset SHA-256, manifest identity and version, and OS compatibility.
 
-Install a build with the loader once. With **Run on Startup** enabled, the next Fusion launch tries the staged version before importing the main code. A failed or interrupted start restores the last successful version, with the original bundled runtime available as a fallback. The registered entry point and manifest stay in place, so the version shown in Fusion's native manager can be the original installed version. The Store palette shows the actual running version. The Fusion profile and `CommunityStore/AddIns` retain their existing paths.
+Install a build with the loader once. After download, the Store waits for Fusion to finish the active command and any add-in operations, then restarts its own registration and loads the staged version in the same Fusion session. A failed or interrupted start restores the last successful version, with the original bundled runtime available as a fallback. The registered entry point and manifest stay in place, so the version shown in Fusion's native manager can be the original installed version. The Store palette shows the actual running version. The Fusion profile and `CommunityStore/AddIns` retain their existing paths.
 
-Git worktrees and linked directories use their local code. A future change to the loader itself requires a manual installation. The `runtime.run` contract and update-state format must remain compatible with previously shipped loaders.
+The update confirmation shows collapsed release notes for each target version. Git worktrees keep downloaded runtimes in a per-installation user data directory. Linked directories use their local code. A future change to the loader itself requires a manual installation. The `runtime.run` contract and update-state format must remain compatible with previously shipped loaders.
 
-For native validation, use a standalone test installation with **Run on Startup** on. Verify first start, staging a newer test version, activation after restarting Fusion, and rollback from a test runtime that raises during startup. Confirm that the settings, registration path and managed add-ins survive each transition. Repeat on macOS and Windows.
+For native validation, use a standalone test installation with **Run on Startup** on. Verify first start, staging a newer test version, activation in the same Fusion process, and rollback from a test runtime that raises during startup. Confirm that the settings, registration path and managed add-ins survive each transition. Repeat on macOS and Windows.
 
 ## Release policy
 

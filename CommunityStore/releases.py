@@ -20,7 +20,7 @@ from urllib.error import HTTPError
 from urllib.parse import quote, unquote, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
-from . import diagnostics
+from . import credentials, diagnostics, github_auth
 from .core import ORG, manifest_id, version
 from .media import EXTENSIONS, allowed_url
 from .localization import Message
@@ -55,13 +55,80 @@ class SessionEnded(RateLimited):
 
 
 class GitHubSession:
-    def __init__(self, token):
-        self.token = token
+    def __init__(self, tokens, client_id="", vault=None):
+        self.tokens = tokens
+        self.client_id = client_id
+        self.vault = vault
+        self.rotation_lock = Lock()
+        self.unsaved = False
+        self.refresh_retry_at = 0
         self.lock = Lock()
         self.ended = Event()
         self.retry_at = 0
         self.profile = None
         self.profile_loading = False
+
+    def close(self, delete=False):
+        # Finish any exchange already in flight before deleting or reopening the vault.
+        with self.rotation_lock:
+            if delete:
+                self.vault.delete()
+            elif self.unsaved:
+                self.persist_rotation()
+            self.ended.set()
+
+    def persist_rotation(self):
+        try:
+            self.vault.save(self.tokens.encode())
+            self.unsaved = False
+        except credentials.CredentialError as error:
+            diagnostics.failure("github.vault_write_failed", error)
+            raise
+
+    def renew(self):
+        with self.rotation_lock:
+            if self.ended.is_set():
+                raise SessionEnded
+            try:
+                self.tokens = github_auth.refresh_tokens(self.client_id, self.tokens)
+                self.unsaved = True
+                self.persist_rotation()
+            except github_auth.RefreshRejected:
+                self.ended.set()
+                raise SessionEnded from None
+            except (github_auth.AuthorizationError, credentials.CredentialError):
+                self.refresh_retry_at = time.monotonic() + 30
+                raise OSError(Message("github.request_failed")) from None
+
+    def open_metadata(self, query):
+        # request() holds the session lock, so concurrent callers reuse the rotated pair.
+        if time.monotonic() < self.refresh_retry_at:
+            raise OSError(Message("github.request_failed"))
+        if self.unsaved:
+            with self.rotation_lock:
+                if self.ended.is_set():
+                    raise SessionEnded
+                try:
+                    self.persist_rotation()
+                except credentials.CredentialError:
+                    self.refresh_retry_at = time.monotonic() + 30
+                    raise OSError(Message("github.vault_write_failed")) from None
+        renewed = bool(self.tokens.refresh and self.tokens.expires_at <= time.time())
+        if renewed:
+            self.renew()
+        while True:
+            query.add_unredirected_header("Authorization", "Bearer " + self.tokens.access)
+            try:
+                return _open_metadata(query)
+            except HTTPError as error:
+                if error.code != 401 or not self.tokens.refresh:
+                    raise
+                error.close()
+                if renewed:
+                    self.refresh_retry_at = time.monotonic() + 30
+                    raise OSError(Message("github.request_failed")) from None
+            self.renew()
+            renewed = True
 
 
 @contextmanager
@@ -168,8 +235,7 @@ def request(url, accept):
             raise RateLimited
         try:
             if session:
-                query.add_unredirected_header("Authorization", "Bearer " + session.token)
-                response = _open_metadata(query)
+                response = session.open_metadata(query)
             else:
                 response = urlopen(query, timeout=12)
         except HTTPError as error:

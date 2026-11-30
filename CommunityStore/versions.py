@@ -84,6 +84,7 @@ def plan_row(row, source, release, target, *, busy=False, duplicate=None):
         result["direction"] = "downgrade" if remote < current else "upgrade"
         if from_folder:
             result["fromFolder"] = True
+        result["notes"] = selected.get("notes", "")
         result["assets"] = [{k: asset[k] for k in ("name", "compatible")} for asset in selected["assets"]]
         reason = ""
     result["reason"] = reason

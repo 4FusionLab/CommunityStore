@@ -8,7 +8,7 @@ import sys
 from functools import lru_cache
 from pathlib import Path
 
-LANGUAGES = ("en", "ru")
+LANGUAGES = ("en", "ru", "fr", "de", "pt-BR", "zh-Hans")
 SYSTEM = "system"
 DEFAULT_LANGUAGE = "en"
 CATALOGS = Path(__file__).with_name("locales")
@@ -33,6 +33,7 @@ def system_language():
     except (OSError, ValueError, subprocess.SubprocessError):
         pass
     language = tag.lower().replace("_", "-").split("-", 1)[0] if isinstance(tag, str) else ""
+    language = {"pt": "pt-BR", "zh": "zh-Hans"}.get(language, language)
     return language if language in LANGUAGES else DEFAULT_LANGUAGE
 
 

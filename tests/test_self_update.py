@@ -109,8 +109,8 @@ CommunityStore.stop(context)
         addin.write_text("managed", encoding="utf-8")
         self.assertEqual(self.started()[0], "1.0.0")
         self.assertFalse(self.directory.exists())
-        self.assertEqual(translate(self.stage("1.1.0"), "en"), "Version 1.1.0 is ready. Restart Fusion.")
-        self.assertEqual(self.started(MANUAL)[0], "1.0.0")
+        self.assertEqual(translate(self.stage("1.1.0"), "en"), "Version 1.1.0 downloaded. Waiting to start in Fusion.")
+        self.assertEqual(self.started(MANUAL)[0], "1.1.0")
         self.assertEqual(self.started()[0], "1.1.0")
         self.assertEqual(self.started(MANUAL)[0], "1.1.0")
         self.assertEqual((self.root / "CommunityStore.manifest").read_bytes(), manifest)
@@ -261,7 +261,7 @@ CommunityStore.stop(context)
             notice = self_update.stage(self.root, candidate, self.cancelled, progress=publish_newer)
         state = bootstrap.read_state(self.directory)
         self.assertEqual(bootstrap.slot_version(state["pending"]), "1.2.0")
-        self.assertEqual(translate(notice, "en"), "Version 1.2.0 is ready. Restart Fusion.")
+        self.assertEqual(translate(notice, "en"), "Version 1.2.0 downloaded. Waiting to start in Fusion.")
         self.assertEqual([path.name for path in self.directory.iterdir() if path.is_dir()], [state["pending"]])
 
     def test_failed_activation_state_write_falls_back_even_if_cleanup_fails(self):
@@ -373,16 +373,16 @@ CommunityStore.stop(context)
             self.assertEqual(subprocess.run(command, cwd=ROOT, timeout=10).returncode, 23)
         self.assertEqual(subprocess.run(command, cwd=ROOT, timeout=10).returncode, 0)
 
-    def test_git_checkout_and_worktree_ignore_existing_updates(self):
+    def test_checkout_activates_explicit_update_outside_worktree(self):
         self.stage("1.1.0")
         (self.folder / ".git").write_text("gitdir: /some/worktree", encoding="utf-8")
-        with patch.object(releases, "github_json") as github:
-            self.assertIsNone(self_update.discover(self.root, "1.0.0", self.cancelled))
-            github.assert_not_called()
-        version, _, disabled, _ = self.started()
-        self.assertEqual(version, "1.0.0")
-        self.assertIn("Git", disabled)
-        self.assertIn("pending", bootstrap.read_state(self.directory))
+        user_data = str(self.folder / "user-data")
+        with patch.dict(os.environ, {"HOME": user_data, "LOCALAPPDATA": user_data, "USERPROFILE": user_data}):
+            self.assertEqual(self.started()[0], "1.0.0")
+            self.stage("1.2.0")
+            self.assertTrue(bootstrap.state_dir(self.root).is_relative_to(user_data))
+            self.assertEqual(self.started()[0], "1.2.0")
+        self.assertEqual(bootstrap.slot_version(bootstrap.read_state(self.directory)["pending"]), "1.1.0")
 
     def test_incompatible_metadata_never_stages(self):
         for options in ({"prerelease": True}, {"draft": True}, {"tag_name": "v0.9.0"},

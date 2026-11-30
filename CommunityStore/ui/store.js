@@ -4,6 +4,7 @@ const find = (id) => document.getElementById(id);
 const dialog = find("confirm");
 let tab = "installed";
 const searchTerms = {installed: "", catalog: ""};
+let sourceScope = "";
 let state;
 let submitting = false;
 let stateRefresh;
@@ -29,7 +30,9 @@ let guideOpen = false;
 let guideSavePending = false;
 
 function t(key, values = {}) {
-  return state.translations[key].replace(/\{(\w+)\}/g, (_, name) => values[name]);
+  // A running Fusion add-in can still have the previous palette translations cached.
+  const template = state.translations[key] ?? key.replaceAll("_", " ");
+  return template.replace(/\{(\w+)\}/g, (_, name) => values[name]);
 }
 
 function dismissNotice() {
@@ -72,7 +75,7 @@ function localize() {
   for (const element of document.querySelectorAll("[data-i18n]")) {
     element.textContent = t(element.dataset.i18n);
   }
-  for (const attribute of ["aria-label", "placeholder"]) {
+  for (const attribute of ["aria-label", "placeholder", "title"]) {
     const marker = "data-i18n-" + attribute;
     for (const element of document.querySelectorAll(`[${marker}]`)) {
       element.setAttribute(attribute, t(element.getAttribute(marker)));
@@ -153,6 +156,13 @@ function icon(name) {
   return glyph;
 }
 
+function sourceActionIcon(control, glyph) {
+  control.title = control.textContent;
+  if (!control.hasAttribute("aria-label")) control.setAttribute("aria-label", control.title);
+  control.replaceChildren(icon(glyph));
+  return control;
+}
+
 function toggle(label, value, handler, disabled) {
   const input = node("input");
   input.type = "checkbox";
@@ -164,10 +174,19 @@ function toggle(label, value, handler, disabled) {
   return input;
 }
 
-function ask(title, text, label, action, payload, assets = []) {
+function releaseNotes(notes, repo, tag) {
+  const disclosure = node("details", "release-notes");
+  disclosure.append(node("summary", "", t("whats_new")));
+  disclosure.append(notes ? renderMarkdown(notes, `https://github.com/${repo}/blob/${encodeURIComponent(tag)}/README.md`)
+    : node("p", "", t("no_release_notes")));
+  return disclosure;
+}
+
+function ask(title, text, label, action, payload, assets = [], notes) {
   confirmation = {action, payload, detailEntry: detail?.entry, focusKey: document.activeElement.dataset.detailFocus};
   find("confirm-title").textContent = title;
   find("confirm-text").textContent = text;
+  find("confirm-notes").replaceChildren(...(notes ? [notes] : []));
   const apply = find("confirm-action");
   apply.textContent = label;
   apply.classList.toggle("destructive", action === "remove");
@@ -301,7 +320,8 @@ function closeRowActions(restoreFocus = false) {
 }
 
 function applyVersion(row) {
-  if (row.self) send("selfUpdate", {key: row.key, tag: row.tag});
+  if (row.self) ask(t("update_to", {tag: row.tag}), `${row.name} · ${row.version} → ${row.tag}`,
+    t("update"), "selfUpdate", {key: row.key, tag: row.tag}, [], releaseNotes(row.selfReleaseNotes, row.repo, row.tag));
   else preview("single", [row.key]);
 }
 
@@ -461,6 +481,7 @@ function installedRow(row) {
   const tr = node("tr");
   tr.setAttribute("role", "row");
   tr.dataset.row = row.key;
+  if (row.self) tr.classList.add("store-row");
   const cell = (name, label, heading = false) => {
     const element = node(heading ? "th" : "td", name + "-cell");
     element.setAttribute("role", heading ? "rowheader" : "cell");
@@ -538,7 +559,9 @@ function installedRow(row) {
     versions.append(apply);
     if (!locked) describeControl(apply, current, [label], false);
   }
-  if (row.newerTag && (!row.update || row.newerTag !== row.tag)) {
+  if (row.activationNotice) {
+    current.append(node("span", "new-release", row.activationNotice));
+  } else if (row.newerTag && (!row.update || row.newerTag !== row.tag)) {
     const latest = node("span", "new-release", t("new_release_tag", {tag: row.newerTag}));
     current.append(latest);
   }
@@ -648,6 +671,7 @@ async function preview(mode, keys = []) {
       heading.append(node("span", "batch-item-status " + (item.direction || ""), t(item.direction || "skipped")));
     }
     entry.append(heading);
+    if (item.direction) entry.append(releaseNotes(item.notes, item.repo, item.tag));
     if (item.reason) entry.append(node("span", "meta", item.reason));
     if (item.direction && item.fromFolder) entry.append(node("span", "meta", t("folder_update_preserves_files")));
     if (item.assets?.length > 1) {
@@ -825,7 +849,7 @@ function replaceList(key, target, data, build, empty) {
     ? replacement.querySelector(`[data-focus="${control}"]:not(:disabled)`) || replacement.querySelector(".name")
     : [...target.querySelectorAll("[aria-label]")].find((control) =>
       entry ? control.dataset.entry === entry : control.getAttribute("aria-label") === label);
-  (next || (key === "sources" ? find("source-url") : row || entry ? find("search") : null))
+  (next || (["trusted-list", "custom-list"].includes(key) ? find("source-url") : row || entry ? find("search") : null))
     ?.focus({preventScroll: true});
 }
 
@@ -893,6 +917,11 @@ function openSources() {
 function clearFilters() {
   find("search").value = searchTerms[tab] = "";
   if (tab === "installed") find("updates-only").checked = false;
+  if (tab === "catalog") {
+    sourceScope = "";
+    authorPicker.clear();
+    topicPicker.clear();
+  }
   render();
   find("search").focus();
 }
@@ -905,31 +934,203 @@ function renderEmpty(target, key, recovery, label) {
   if (recovery) target.append(button(t(label), "", recovery));
 }
 
+function repositoryOwner(row) {
+  return row.repo.split("/")[0].toLowerCase();
+}
+
+function createFilterPicker(id) {
+  const input = find(id);
+  const picker = input.closest(".filter-picker");
+  const chips = picker.querySelector(".filter-chips");
+  const popup = picker.querySelector(".filter-popup");
+  const list = find(id + "-options");
+  const selected = new Set();
+  let choices = [];
+  let active = -1;
+
+  function highlight(index) {
+    list.children[active]?.classList.remove("highlight");
+    active = index;
+    const option = list.children[index];
+    if (option) {
+      option.classList.add("highlight");
+      input.setAttribute("aria-activedescendant", option.id);
+      option.scrollIntoView({block: "nearest"});
+    } else {
+      input.removeAttribute("aria-activedescendant");
+    }
+  }
+  function showOptions() {
+    popup.hidden = false;
+    input.setAttribute("aria-expanded", "true");
+    const query = input.value.trim().toLocaleLowerCase(state.language);
+    const options = [];
+    for (const [name, count] of choices) {
+      if (!name.toLocaleLowerCase(state.language).includes(query)) continue;
+      const option = node("div", "filter-option");
+      option.id = id + "-option-" + options.length;
+      option.dataset.name = name;
+      option.setAttribute("role", "option");
+      option.setAttribute("aria-selected", String(selected.has(name)));
+      option.append(node("span", "", name));
+      if (count !== undefined) option.append(node("span", "filter-count", String(count)));
+      options.push(option);
+    }
+    list.replaceChildren(...options);
+    picker.querySelector(".filter-empty").hidden = Boolean(options.length);
+    highlight(-1);
+  }
+  function close() {
+    popup.hidden = true;
+    input.setAttribute("aria-expanded", "false");
+    input.value = "";
+    highlight(-1);
+  }
+  function toggle(name) {
+    if (!selected.delete(name)) selected.add(name);
+    input.value = "";
+    input.focus();
+    render();
+    showOptions();
+  }
+  input.addEventListener("focus", showOptions);
+  input.addEventListener("click", showOptions);
+  input.addEventListener("input", showOptions);
+  picker.querySelector(".filter-field").addEventListener("click", (event) => {
+    if (!event.target.closest("button")) input.focus();
+  });
+  picker.addEventListener("focusout", (event) => {
+    if (!picker.contains(event.relatedTarget)) close();
+  });
+  document.addEventListener("pointerdown", (event) => {
+    if (!popup.hidden && !picker.contains(event.target)) close();
+  });
+  list.addEventListener("mousedown", (event) => event.preventDefault());
+  list.addEventListener("click", (event) => {
+    const option = event.target.closest("[role=option]");
+    if (option) toggle(option.dataset.name);
+  });
+  input.addEventListener("keydown", (event) => {
+    if (event.isComposing) return;
+    if (event.key === "Escape" && !popup.hidden) {
+      event.preventDefault();
+      close();
+    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      if (popup.hidden) showOptions();
+      const length = list.children.length;
+      if (length) highlight(event.key === "ArrowDown" ? (active + 1) % length : (active <= 0 ? length - 1 : active - 1));
+    } else if (event.key === "Enter" && !popup.hidden && list.children.length) {
+      event.preventDefault();
+      toggle(list.children[Math.max(0, active)].dataset.name);
+    } else if (event.key === "Backspace" && !input.value && selected.size) {
+      event.preventDefault();
+      toggle([...selected].pop());
+    }
+  });
+  return {
+    selected,
+    clear() { selected.clear(); close(); },
+    update(entries) {
+      const names = new Set(entries.map(([name]) => name));
+      for (const name of selected) if (!names.has(name)) selected.delete(name);
+      input.placeholder = t(selected.size ? input.dataset.i18nAriaLabel : input.dataset.i18nPlaceholder);
+      const chipKey = JSON.stringify([state.language, ...selected]);
+      if (chips.dataset.key !== chipKey) {
+        chips.replaceChildren(...Array.from(selected, (name) => {
+          const chip = button("", "filter-chip", () => toggle(name));
+          chip.title = name;
+          chip.setAttribute("aria-label", t("remove_filter_value", {name}));
+          chip.append(node("span", "", name), node("span", "", "×"));
+          return chip;
+        }));
+        chips.scrollLeft = chips.scrollWidth;
+        chips.dataset.key = chipKey;
+      }
+      const changed = JSON.stringify(choices) !== JSON.stringify(entries);
+      choices = entries;
+      if (changed && !popup.hidden) showOptions();
+    },
+  };
+}
+
+const authorPicker = createFilterPicker("author-filter");
+const topicPicker = createFilterPicker("topic-filter");
+
+function sortMarketRows(rows, order) {
+  const compareNames = new Intl.Collator(state.language, {numeric: true, sensitivity: "base"}).compare;
+  const direction = order.endsWith("-asc") ? 1 : -1;
+  rows.sort((a, b) => {
+    const byName = compareNames(a.name, b.name);
+    let difference = byName;
+    if (order.startsWith("stars-")) difference = (a.stars || 0) - (b.stars || 0);
+    if (order.startsWith("release-")) {
+      // GitHub returns UTC ISO timestamps. Undated releases come last in both directions.
+      if (Boolean(a.publishedAt) !== Boolean(b.publishedAt)) return a.publishedAt ? -1 : 1;
+      difference = (a.publishedAt || "").localeCompare(b.publishedAt || "");
+    }
+    return direction * difference || byName || compareNames(a.repo, b.repo);
+  });
+}
+
+function viewSource(name) {
+  find("source-dialog").close();
+  find("search").value = searchTerms.catalog = "";
+  authorPicker.clear();
+  topicPicker.clear();
+  sourceScope = name;
+  render();
+  document.querySelector("main").scrollTop = 0;
+  find("source-scope").focus();
+}
+
 function sources() {
+  const counts = new Map();
+  for (const row of state.catalog) {
+    const owner = repositoryOwner(row);
+    counts.set(owner, (counts.get(owner) || 0) + 1);
+  }
   const trusted = new Set(state.settings.trustedOwners.map((owner) => owner.toLowerCase()));
   const sources = state.settings.owners.map((name) => ({
     name, fixed: trusted.has(name.toLowerCase()), error: state.discoveryErrors[name],
+    hidden: state.settings.hiddenOwners?.includes(name.toLowerCase()), provided: counts.get(name.toLowerCase()) || 0,
     avatar: state.ownerAvatars?.[name], count: state.ownerCounts[name.toLowerCase()] ?? 0,
   }));
-  replaceList("sources", find("source-list"), sources, (source) => {
+  function sourceRow(source) {
     const item = node("li");
     const label = node("div", "source-identity");
     label.append(externalLink(source.name, `https://github.com/${encodeURIComponent(source.name)}`));
     const count = t("installed_count", {count: source.count});
-    label.append(node("span", "meta", source.fixed ? `${t("primary_source")} · ${count}` : count));
+    label.append(node("span", "meta", t("provided_addins", {count: source.provided}) + " · " + count));
+    if (source.hidden) label.append(node("span", "meta", t("source_hidden")));
     if (source.error) label.append(node("span", "meta source-error", source.error));
     const record = source.avatar ? artworkFor(source, "avatar") : null;
     item.append(imageSlot("source-avatar", "boxes", record, ["avatar"]), label);
     const actions = node("div", "source-actions");
-    actions.append(reportButton("source", source.name));
+    const action = t(source.hidden ? "show_source" : "hide_source");
+    const visibility = button(action, "link", async () => {
+      if (!source.hidden && sourceScope === source.name) sourceScope = "";
+      await send("setOwnerHidden", {url: source.name, hidden: !source.hidden});
+    });
+    visibility.dataset.entry = "visibility/" + source.name;
+    visibility.setAttribute("aria-label", t("action_for_addin", {action, name:source.name}));
+    actions.append(
+      sourceActionIcon(button(t("view_addins"), "link", () => viewSource(source.name)), "package"),
+      sourceActionIcon(visibility, source.hidden ? "eye" : "eye-off"),
+      sourceActionIcon(reportButton("source", source.name), "flag")
+    );
     if (!source.fixed) {
       const remove = button(t("remove_source"), "link", () => send("removeOwner", {url: source.name}));
       remove.setAttribute("aria-label", t("action_for_addin", {action:t("remove_source"), name:source.name}));
-      actions.append(remove);
+      actions.append(sourceActionIcon(remove, "trash-2"));
     }
     item.append(actions);
     return item;
-  });
+  }
+  for (const [id, fixed] of [["trusted-list", true], ["custom-list", false]]) {
+    replaceList(id, find(id), sources.filter((source) => source.fixed === fixed), sourceRow);
+  }
+  find("default-sources").hidden = !trusted.size;
 }
 
 function render() {
@@ -955,23 +1156,27 @@ function render() {
   find("toolbar").hidden = Boolean(detail) || tab === "settings";
   find("sources").hidden = tab !== "catalog";
   find("update-filter").hidden = tab !== "installed";
+  find("market-filters").hidden = Boolean(detail) || tab !== "catalog";
 
   const search = find("search").value.trim().toLocaleLowerCase(state.language);
   const updatesOnly = find("updates-only").checked;
   const matches = (row) => [row.name, row.author, row.repo, row.description]
     .some((value) => value?.toLocaleLowerCase(state.language).includes(search));
   let filteredCount;
+  let marketTotal = 0;
   if (detail) {
     renderDetails(details.local, details.entry, details.installations);
   } else if (tab === "installed") {
-    const rows = state.installed.filter((row) => matches(row) &&
+    const matching = state.installed.filter((row) => matches(row) &&
       (!updatesOnly || row.update || row.newerTag));
-    if (search || updatesOnly) filteredCount = rows.length;
+    const store = state.installed.find((row) => row.self);
+    const rows = store ? [store, ...matching.filter((row) => !row.self)] : matching;
+    if (search || updatesOnly) filteredCount = matching.length;
     replaceList(tab, find("installed-body"), rows, installedRow);
     const empty = find("installed-empty");
-    empty.hidden = Boolean(rows.length);
+    empty.hidden = Boolean(matching.length);
     find("installed").querySelector("table").hidden = !rows.length;
-    if (!rows.length) {
+    if (!matching.length) {
       if (search || updatesOnly) {
         renderEmpty(empty, search ? "search_empty" : "updates_empty", clearFilters, "clear_filters");
       } else {
@@ -983,16 +1188,40 @@ function render() {
       }
     }
   } else if (tab === "catalog") {
-    const rows = state.catalog.filter(matches);
-    if (search) filteredCount = rows.length;
+    if (!state.settings.owners.includes(sourceScope)) sourceScope = "";
+    const scope = find("source-scope");
+    scope.hidden = !sourceScope;
+    scope.textContent = t("source_scope", {name: sourceScope});
+    const hidden = new Set(state.settings.hiddenOwners || []);
+    const base = state.catalog.filter((row) => sourceScope
+      ? repositoryOwner(row) === sourceScope.toLowerCase() : !hidden.has(repositoryOwner(row)));
+    marketTotal = base.length;
+    const authorOf = (row) => row.author?.trim() || row.repo.split("/")[0];
+    const compare = new Intl.Collator(state.language).compare;
+    const authors = [...new Set(base.map(authorOf))].sort(compare);
+    authorPicker.update(authors.map((name) => [name]));
+    const byAuthor = base.filter((row) => matches(row) &&
+      (!authorPicker.selected.size || authorPicker.selected.has(authorOf(row))));
+    const counts = new Map(base.flatMap((row) => (row.topics || []).map((topic) => [topic, 0])));
+    for (const row of byAuthor) {
+      for (const topic of new Set(row.topics)) counts.set(topic, counts.get(topic) + 1);
+    }
+    topicPicker.update([...counts].sort(([a, countA], [b, countB]) => countB - countA || compare(a, b)));
+    const rows = byAuthor.filter((row) => !topicPicker.selected.size || row.topics?.some((topic) => topicPicker.selected.has(topic)));
+    const sort = find("market-sort");
+    sort.value = state.settings.marketSort || "stars-desc";
+    sort.title = t("sort_by") + " · " + sort.selectedOptions[0].textContent;
+    sortMarketRows(rows, sort.value);
+    const filtered = search || authorPicker.selected.size || topicPicker.selected.size || sourceScope;
+    if (filtered) filteredCount = rows.length;
     const catalog = find("catalog");
     const hadEmptyFocus = catalog.querySelector(".empty")?.contains(document.activeElement);
-    const empty = search ? "search_empty" : state.checking ? "loading_releases" : "releases_empty";
+    const empty = filtered ? "search_empty" : state.checking ? "loading_releases" : "releases_empty";
     replaceList(tab, catalog, rows, marketRow, empty);
     const emptyContent = catalog.querySelector(".empty");
     if (emptyContent) {
-      const recovery = search ? clearFilters : state.checking ? undefined : openSources;
-      renderEmpty(emptyContent, empty, recovery, search ? "clear_search" : "sources");
+      const recovery = filtered ? clearFilters : state.checking ? undefined : openSources;
+      renderEmpty(emptyContent, empty, recovery, filtered ? "clear_filters" : "sources");
     }
     if (hadEmptyFocus && !catalog.contains(document.activeElement)) {
       (emptyContent?.querySelector("button") || find("search")).focus();
@@ -1022,14 +1251,13 @@ function render() {
   find("store-update-disabled").hidden = !state.storeUpdateDisabled;
   find("check").setAttribute("aria-disabled", String(Boolean(state.checking || rateLimit)));
   find("check").toggleAttribute("data-checking", Boolean(state.checking));
-  find("check-label").textContent = state.checking ? t("checking") : t(tab === "installed" ? "check_updates" : "check_releases");
-  find("check-compact").textContent = t(state.checking ? "checking" : "check_short");
-  find("check").setAttribute("aria-label", find("check-label").textContent);
-  find("check").title = rateLimit || find("check-label").textContent;
+  const checkLabel = t(state.checking ? "checking" : tab === "installed" ? "check_updates" : "check_releases");
+  find("check").setAttribute("aria-label", checkLabel);
+  find("check").title = rateLimit || checkLabel;
   find("checked").textContent = state.checked
     ? t("checked_at", {time: new Date(state.checked * 1000).toLocaleTimeString(state.language, {hour: "2-digit", minute: "2-digit"})})
     : tab === "settings" ? "" : t("not_checked");
-  const total = tab === "installed" ? state.installed.length : state.catalog.length;
+  const total = tab === "installed" ? state.installed.length : marketTotal;
   const footerLabel = tab === "settings" ? "" : filteredCount !== undefined
     ? t("search_results", {count: filteredCount, total})
     : t(tab === "installed" ? "installed_count" : "catalog_count", {count: total});
@@ -1073,9 +1301,7 @@ function receiveState(json) {
     return true;
   } catch (error) {
     console.error("Community Store could not render Fusion state.", error);
-    const message = (state?.translations || previous?.translations)?.palette_error || (russianStartup
-      ? "Не удалось отобразить Community Store. Закройте и снова откройте палитру."
-      : "Could not display Community Store. Close and reopen the palette.");
+    const message = (state?.translations || previous?.translations)?.palette_error || renderError;
     state = previous;
     if (startup.hidden) showNotice(message);
     else {
@@ -1089,8 +1315,8 @@ function receiveState(json) {
 
 function refreshState() {
   if (!lastCommand && !stateRefresh) {
-    const {availLeft = 0, availTop = 0, availWidth, availHeight} = window.screen;
-    const payload = JSON.stringify({display: {left: availLeft, top: availTop, width: availWidth, height: availHeight}});
+    const {availWidth, availHeight} = window.screen;
+    const payload = JSON.stringify({display: {width: availWidth, height: availHeight}});
     stateRefresh = request("state", payload).finally(() => { stateRefresh = undefined; });
   }
   return stateRefresh;
@@ -1222,6 +1448,16 @@ for (const event of ["focusin", "pointerenter"]) {
 for (const event of ["focusout", "pointerleave"]) {
   find("notice").addEventListener(event, () => setTimeout(scheduleNoticeDismiss, 0));
 }
+
+find("market-sort").addEventListener("change", async (event) => {
+  await send("setMarketSort", {order: event.target.value});
+  render();
+});
+find("source-scope").addEventListener("click", () => {
+  sourceScope = "";
+  render();
+  find("author-filter").focus();
+});
 find("sources").addEventListener("click", openSources);
 find("source-dialog").addEventListener("close", () => {
   find("source-url").removeAttribute("aria-invalid");
@@ -1322,16 +1558,23 @@ find("add-owner").addEventListener("submit", async (event) => {
 });
 
 const startup = find("startup-status");
-const russianStartup = navigator.language.toLowerCase().startsWith("ru");
-if (russianStartup) startup.textContent = "Подключение к Fusion…";
+// These messages must also work before Fusion sends the first translation catalog.
+const startupMessages = {
+  en: ["Connecting to Fusion…", "Could not connect to Fusion. Close and reopen Community Store.", "Could not display Community Store. Close and reopen the palette."],
+  ru: ["Подключение к Fusion…", "Не удалось подключиться к Fusion. Закройте и снова откройте Community Store.", "Не удалось отобразить Community Store. Закройте и снова откройте палитру."],
+  fr: ["Connexion à Fusion…", "Impossible de se connecter à Fusion. Fermez puis rouvrez Community Store.", "Impossible d’afficher Community Store. Fermez puis rouvrez la palette."],
+  de: ["Verbindung mit Fusion wird hergestellt…", "Verbindung mit Fusion fehlgeschlagen. Schließen und öffnen Sie Community Store erneut.", "Community Store konnte nicht angezeigt werden. Schließen und öffnen Sie die Palette erneut."],
+  pt: ["Conectando ao Fusion…", "Não foi possível conectar ao Fusion. Feche e reabra o Community Store.", "Não foi possível exibir o Community Store. Feche e reabra a paleta."],
+  zh: ["正在连接 Fusion…", "无法连接 Fusion。请关闭并重新打开 Community Store。", "无法显示 Community Store。请关闭并重新打开面板。"],
+};
+const [connecting, connectionError, renderError] = startupMessages[navigator.language.toLowerCase().split("-")[0]] || startupMessages.en;
+startup.textContent = connecting;
 const bridge = setInterval(async () => {
   if (!startup.hidden) await refreshState();
   if (startup.hidden) clearInterval(bridge);
 }, 250);
 const startupTimeout = setTimeout(() => {
   clearInterval(bridge);
-  if (!startup.hidden) startup.textContent = russianStartup
-    ? "Не удалось подключиться к Fusion. Закройте и снова откройте Community Store."
-    : "Could not connect to Fusion. Close and reopen Community Store.";
+  if (!startup.hidden) startup.textContent = connectionError;
 }, 5000);
 window.addEventListener("focus", refreshState);

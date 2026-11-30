@@ -2,6 +2,7 @@
 import json
 import re
 import time
+from dataclasses import asdict, dataclass
 from http.client import HTTPException
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
@@ -16,6 +17,67 @@ TOKEN = re.compile(r"[A-Za-z0-9_]{1,256}")
 
 class AuthorizationError(Exception):
     pass
+
+
+class RefreshRejected(AuthorizationError):
+    """GitHub requires a new device authorization."""
+
+
+@dataclass(frozen=True, repr=False)
+class Tokens:
+    access: str
+    refresh: str = ""
+    expires_at: int = 0
+    refresh_expires_at: int = 0
+
+    def encode(self):
+        return json.dumps(asdict(self), separators=(",", ":")) if self.refresh else self.access
+
+    @classmethod
+    def decode(cls, value):
+        if TOKEN.fullmatch(value):
+            return cls(value)  # Earlier versions stored just the access token.
+        try:
+            pair = cls(**json.loads(value))
+            if (TOKEN.fullmatch(pair.access) and TOKEN.fullmatch(pair.refresh)
+                    and all(type(t) is int and t > 0 for t in (pair.expires_at, pair.refresh_expires_at))):
+                return pair
+        except (ValueError, TypeError):
+            pass
+        raise ValueError("Invalid stored GitHub credentials")
+
+    @classmethod
+    def from_response(cls, data):
+        if data.get("scope") not in ("", "offline_access") or str(data.get("token_type")).lower() != "bearer":
+            raise AuthorizationError(Message("github.scope_invalid"))
+        access = data.get("access_token")
+        if not isinstance(access, str) or not TOKEN.fullmatch(access):
+            raise AuthorizationError(Message("github.failed"))
+        if not any(key in data for key in ("refresh_token", "expires_in", "refresh_token_expires_in")):
+            return cls(access)
+        refresh = data.get("refresh_token")
+        access_ttl, refresh_ttl = data.get("expires_in"), data.get("refresh_token_expires_in")
+        if (not isinstance(refresh, str) or not TOKEN.fullmatch(refresh)
+                or any(type(ttl) is not int or ttl <= 0 for ttl in (access_ttl, refresh_ttl))):
+            raise AuthorizationError(Message("github.failed"))
+        now = int(time.time())
+        return cls(access, refresh, now + access_ttl, now + refresh_ttl)
+
+
+def refresh_tokens(client_id, tokens):
+    if not tokens.refresh or tokens.refresh_expires_at <= time.time():
+        raise RefreshRejected
+    try:
+        data = _post("oauth/access_token", client_id=client_id, grant_type="refresh_token",
+                     refresh_token=tokens.refresh)
+        if data.get("error") in ("bad_refresh_token", "invalid_grant"):
+            raise RefreshRejected
+        renewed = Tokens.from_response(data)
+        if not renewed.refresh:
+            raise AuthorizationError(Message("github.failed"))
+        return renewed
+    except (HTTPException, OSError, ValueError):
+        raise AuthorizationError(Message("github.request_failed")) from None
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -68,7 +130,7 @@ def authorize(client_id, cancelled, show_code):
 
 def _authorize(client_id, cancelled, show_code):
     started = time.monotonic()
-    device = _post("device/code", client_id=client_id, scope="")
+    device = _post("device/code", client_id=client_id, scope="offline_access")
     code, device_code = device.get("user_code"), device.get("device_code")
     interval, duration = device.get("interval"), device.get("expires_in")
     if not (isinstance(code, str) and re.fullmatch(r"[A-Z0-9]{4}-[A-Z0-9]{4}", code)
@@ -97,11 +159,8 @@ def _authorize(client_id, cancelled, show_code):
             continue
         if cancelled.is_set():
             return None
-        token = data.get("access_token")
-        if isinstance(token, str) and TOKEN.fullmatch(token):
-            if data.get("scope") != "" or str(data.get("token_type", "")).lower() != "bearer":
-                raise AuthorizationError(Message("github.scope_invalid"))
-            return token
+        if "access_token" in data:
+            return Tokens.from_response(data)
         error = data.get("error")
         if error == "slow_down":
             updated = data.get("interval")

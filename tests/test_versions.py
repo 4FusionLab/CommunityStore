@@ -36,6 +36,10 @@ class TargetVersionTests(unittest.TestCase):
         def plan(installed, target):
             return versions.plan_row({**self.row, "version": installed}, self.source, self.latest, target)
 
+        self.latest["notes"] = "Current changes"
+        self.old["notes"] = "Earlier changes"
+        self.assertEqual(plan("1.0.0", "Latest")["notes"], "Current changes")
+        self.assertEqual(plan("2.0.0", "v1.0.0")["notes"], "Earlier changes")
         self.assertEqual(plan("1.0.0", "Latest")["direction"], "upgrade")
         self.assertEqual(plan("1.0.0", "v1.0.0")["direction"], "")
         self.assertEqual(versions.newer_stable_tag("1.0.0", self.latest), "v2.0.0")

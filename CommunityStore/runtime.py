@@ -29,11 +29,12 @@ PALETTE_ID = "4FusionLab.CommunityStore.Palette"
 PALETTE_WIDTH, PALETTE_HEIGHT = 1000, 780
 PALETTE_MIN_WIDTH, PALETTE_MIN_HEIGHT = 300, 360
 CHECK_INTERVALS = profiles.CHECK_INTERVALS
+MARKET_SORTS = ("stars-desc", "stars-asc", "release-desc", "release-asc", "name-asc", "name-desc")
 PALETTE_ACTIONS = frozenset((
     "state", "openUrl", "report", "language", "githubSignIn", "githubCopyCode", "githubOpenDevice",
     "githubCancel", "githubSignOut", "githubProfile",
     "check", "native", "preferences", "dismissGuide", "resetGuide", "addOwner", "removeOwner",
-    "release", "openFolder", "selfUpdate", "history", "target", "registerLocal", "preview",
+    "setOwnerHidden", "setMarketSort", "release", "openFolder", "selfUpdate", "history", "target", "registerLocal", "preview",
     "exportProfile", "importProfile", "applyProfile",
     "applyBatch", "startup", "remove", "openRemovalArchive", "reload", "enable", "disable", "install", "exportLogs",
 ))
@@ -151,7 +152,7 @@ class Store:
             try:
                 state = bootstrap.read_state(bootstrap.state_dir(root))
                 pending = self_update.pending_notice(state)
-                if pending:
+                if pending and bootstrap.version_key(bootstrap.slot_version(state["pending"])) > bootstrap.version_key(version):
                     self.update_ready = True
                     self.update_notice = pending
             except (OSError, ValueError):
@@ -197,6 +198,11 @@ class Store:
         self.preferences = {"automatic": True, "interval": 30, "language": SYSTEM,
                             **previous_settings, "ownerSubscriptions": subscriptions,
                             "owners": trusted_stores.merge_owners(self.trusted_owners, subscriptions)}
+        if self.preferences.get("marketSort") not in MARKET_SORTS:
+            self.preferences["marketSort"] = "stars-desc"
+        hidden = previous_settings.get("hiddenOwners", [])
+        self.preferences["hiddenOwners"] = [owner.casefold() for owner in
+                                           trusted_stores.merge_owners(hidden if isinstance(hidden, list) else [])]
         if self.preferences["language"] not in (SYSTEM, *LANGUAGES):
             self.preferences["language"] = SYSTEM
         if not isinstance(self.preferences["automatic"], bool):
@@ -268,7 +274,7 @@ class Store:
         self.rows = {}
         self.scripts_by_key = {}
         self.palette = None
-        self.palette_needs_placement = False
+        self.palette_needs_sizing = False
         self.receiver = None
         self.command = None
         self.control = None
@@ -386,7 +392,7 @@ class Store:
             if not self.palette:
                 raise RuntimeError(Message("runtime.palette_failed"))
             self.palette.setMinimumSize(PALETTE_MIN_WIDTH, PALETTE_MIN_HEIGHT)
-            self.palette_needs_placement = True
+            self.palette_needs_sizing = True
             self.receiver = Receive(self)
             self.palette.incomingFromHTML.add(self.receiver)
         self.palette.isVisible = True
@@ -399,19 +405,21 @@ class Store:
         else:
             self.publish_state()
 
-    def place_palette(self, display):
-        if not self.palette_needs_placement or not self.palette.isVisible or not isinstance(display, dict):
+    def fit_palette(self, display):
+        if not self.palette_needs_sizing or not self.palette.isVisible or not isinstance(display, dict):
             return
-        left, top, width, height = (display.get(key) for key in ("left", "top", "width", "height"))
-        if not all(type(value) is int for value in (left, top, width, height)) or width <= 0 or height <= 0:
+        width, height = display.get("width"), display.get("height")
+        if not all(type(value) is int and value > 0 for value in (width, height)):
             return
-        self.palette_needs_placement = False
-        # Leave room for the native title bar and display edges on smaller screens.
-        palette_width = min(PALETTE_WIDTH, max(PALETTE_MIN_WIDTH, width - 48))
-        palette_height = min(PALETTE_HEIGHT, max(PALETTE_MIN_HEIGHT, height - 48))
-        self.palette.setPosition(left + max(0, (width - palette_width) // 2),
-                                 top + max(0, (height - palette_height) // 2))
-        self.palette.setSize(palette_width, palette_height)
+        self.palette_needs_sizing = False
+        # Fusion owns the floating position and can restore a user-selected size.
+        current = (self.palette.width, self.palette.height)
+        preferred = ((PALETTE_WIDTH, PALETTE_HEIGHT)
+                     if current == (PALETTE_WIDTH - 1, PALETTE_HEIGHT - 1) else current)
+        size = (min(preferred[0], max(PALETTE_MIN_WIDTH, width - 48)),
+                min(preferred[1], max(PALETTE_MIN_HEIGHT, height - 48)))
+        if size != current:
+            self.palette.setSize(*size)
 
     def update_command_title(self, state):
         if not self.command or not self.command.isValid:
@@ -437,7 +445,10 @@ class Store:
         if self.github_attempt:
             self.github_attempt.set()
         if self.github_session:
-            self.github_session.ended.set()
+            try:
+                self.github_session.close()
+            except credentials.CredentialError:
+                self.github_session.ended.set()
         self.artwork_pool.shutdown(wait=False, cancel_futures=True)
         self.schedule_changed.set()
         for item in (self.palette, self.control, self.command):
@@ -516,10 +527,7 @@ class Store:
         if row.get("self"):
             if self.operations or self.update_downloading:
                 raise RuntimeError(Message("runtime.wait_install"))
-            self.self_reload_pending = True
-            timer = threading.Timer(0.15, self.complete, args=("reloadSelf", key))
-            timer.daemon = True
-            timer.start()
+            self.queue_self_reload(key)
             return
 
         def stopped(confirmed):
@@ -533,9 +541,18 @@ class Store:
         self.lifecycle(row, not running)
         self.observe(row, not running, stopped if running else None)
 
+    def queue_self_reload(self, key, delay=0.15):
+        self.self_reload_pending = True
+        timer = threading.Timer(delay, self.complete, args=("reloadSelf", key))
+        timer.daemon = True
+        timer.start()
+
     def restart_store(self, key):
         self.self_reload_pending = False
         if not self.is_idle() or self.pending or self.batch or self.operations or self.update_downloading:
+            if self.update_ready:
+                self.queue_self_reload(key, delay=1)
+                return
             self.notice = Message("runtime.state_unconfirmed", name=DISPLAY_NAME)
             return
         script = self.scripts_by_key.get(key)
@@ -552,12 +569,12 @@ class Store:
             self.github_error = Message("github.app_invalid")
             return
         try:
-            token = credentials.open_store(self.github_client_id).load()
+            vault = credentials.open_store(self.github_client_id)
+            token = vault.load()
             if token:
-                if not github_auth.TOKEN.fullmatch(token):
-                    raise credentials.CredentialError
-                self.github_session = releases.GitHubSession(token)
-        except credentials.CredentialError as error:
+                tokens = github_auth.Tokens.decode(token)
+                self.github_session = releases.GitHubSession(tokens, self.github_client_id, vault)
+        except (ValueError, credentials.CredentialError) as error:
             diagnostics.failure("github.vault_read_failed", error)
             self.github_error = Message("github.vault_read_failed")
 
@@ -589,12 +606,13 @@ class Store:
         self.github_copy_feedback = ""
         if token:
             try:
-                credentials.open_store(self.github_client_id).save(token)
+                vault = credentials.open_store(self.github_client_id)
+                vault.save(token.encode())
             except credentials.CredentialError as failure:
                 diagnostics.failure("github.vault_write_failed", failure)
                 self.github_error = Message("github.vault_write_failed")
                 return
-            self.github_session = releases.GitHubSession(token)
+            self.github_session = releases.GitHubSession(token, self.github_client_id, vault)
             self.catalog_scan = None
             diagnostics.event("github.authorized")
             self.load_github_profile()
@@ -620,7 +638,7 @@ class Store:
         if not self.github_session:
             return
         try:
-            credentials.open_store(self.github_client_id).delete()
+            self.github_session.close(delete=True)
         except credentials.CredentialError as error:
             diagnostics.failure("github.vault_delete_failed", error)
             self.github_error = Message("github.vault_delete_failed")
@@ -670,7 +688,7 @@ class Store:
         errors = {owner: self.discovery_errors[owner] for owner in done_owners if owner in self.discovery_errors}
         installed = [(row, self.repository_for(row)) for row in self.rows.values() if not row.get("self")]
         requested = self.history_requested.copy()
-        check_store = not (self.catalog_scan or self.update_disabled or self.update_ready or self.update_downloading)
+        check_store = not (self.update_disabled or self.update_ready or self.update_downloading)
         diagnostics.event("catalog.check_started", connected=bool(session), owners=len(owners),
                           histories=len(requested), check_store=check_store)
 
@@ -744,12 +762,19 @@ class Store:
                 if warmed is not entry:
                     previous[repo] = warmed
                     self.complete("installedReleases", (cached, {repo: warmed}))
-            if check_store and releases.retry_at(session) <= time.time():
+            cached_store = previous.get(self_update.REPO, {})
+            if check_store:
                 try:
-                    release = self_update.discover(self.root, self.version, self.closed)
-                    self.complete("selfRelease", (release, ""))
-                except releases.RateLimited:
-                    pass
+                    throttled = releases.retry_at(session) > time.time()
+                    if not throttled:
+                        try:
+                            release = self_update.discover(self.root, self.version, self.closed)
+                            self.complete("selfRelease", (release, ""))
+                        except releases.RateLimited:
+                            throttled = True
+                    if throttled and cached_store.get("tag"):
+                        release = self_update.candidate(self.root, self.version, cached_store["tag"], cached_store)
+                        self.complete("selfRelease", (release, ""))
                 except Exception as error:
                     diagnostics.failure("store.update_lookup_failed", error)
                     self.complete("selfRelease", (None, error_message(error)))
@@ -839,7 +864,10 @@ class Store:
             return False
         if owners != self.cached_trusted_owners:
             try:
-                self.write_data(trusted_stores.FILENAME, {"schemaVersion": 1, "owners": list(owners)})
+                self.write_data(trusted_stores.FILENAME, {
+                    "schemaVersion": 1, "owners": owners[:trusted_stores.MAX_OWNERS],
+                    "additionalOwners": owners[trusted_stores.MAX_OWNERS:],
+                })
             except OSError as error:
                 diagnostics.failure("catalog.trusted_sources_cache_failed", error)
             else:
@@ -903,6 +931,9 @@ class Store:
             language = self.language
             def work():
                 publish_readme = (lambda fields: self.complete("artworkFields", (ticket, fields))) if kind == "detail" else None
+                if isinstance(release.get("artwork"), dict):
+                    return self.artwork.indexed_artwork(pages_catalog.BASE, release["artwork"], language,
+                                                        kind == "detail", publish_readme=publish_readme)
                 return self.artwork.artwork(entry, language, kind == "detail", publish_readme=publish_readme)
         else:
             return
@@ -955,7 +986,8 @@ class Store:
                 elif kind == "trustedSources":
                     state_changed |= self.apply_trusted_sources(payload)
                 elif kind == "layout":
-                    if self.palette_needs_placement and self.palette and self.palette.isValid:
+                    if (self.palette_needs_sizing and self.palette and self.palette.isValid and
+                            (self.palette.width, self.palette.height) == (PALETTE_WIDTH - 1, PALETTE_HEIGHT - 1)):
                         self.palette.setSize(PALETTE_WIDTH, PALETTE_HEIGHT)
                 elif kind == "githubCode":
                     attempt, code = payload
@@ -989,6 +1021,8 @@ class Store:
                         self.update_ready = bool(notice)
                         self.update_release = None
                         self.update_notice = notice
+                        if self.update_ready:
+                            self.queue_self_reload(os.path.normcase(str(self.root)))
                 elif kind == "installedReleases":
                     discovered, entries = payload
                     self.discovered.update({owner: discovered[owner] for owner in self.preferences["owners"]
@@ -1054,6 +1088,7 @@ class Store:
                 continue
             identity = release.get("identity", {})
             entry = {**source, **identity}
+            entry["artworkRevision"] = release.get("artworkRevision", "")
             entry["description"] = release.get("description", "")
             entry["stars"] = release.get("stars", 0)
             entry["tag"] = release["tag"]
@@ -1117,7 +1152,7 @@ class Store:
             busy = row["key"] in self.operations
             if row.get("self"):
                 busy = self.update_downloading or self.self_reload_pending
-                source = {}
+                source = {"repo": self_update.REPO}
                 if self.update_release and not self.update_ready:
                     plan.update(tag=self.update_release["tag"], direction="upgrade")
             update = plan["direction"] == "upgrade"
@@ -1134,6 +1169,8 @@ class Store:
                 "duplicate": plan["duplicate"],
                 "update": update, "canUpdate": update, "canRemove": not row.get("self"),
                 "newerTag": newer_tag,
+                "activationNotice": self.update_notice if row.get("self") and self.update_ready else "",
+                "selfReleaseNotes": self.update_release.get("notes", "") if row.get("self") and update else "",
                 "historyLoaded": "history" in release,
                 "releaseError": self.release_error(release),
                 "targets": [item["tag"] for item in versions.options(release)],
@@ -1231,7 +1268,7 @@ class Store:
 
     def dispatch(self, action, data):
         if action == "state":
-            self.place_palette(data.get("display"))
+            self.fit_palette(data.get("display"))
             self.refresh_inventory()
             return
         if action == "openRemovalArchive":
@@ -1311,6 +1348,21 @@ class Store:
             self.set_preferences({"automatic": automatic, "interval": interval})
             self.schedule_changed.set()
             return
+        if action == "setMarketSort":
+            if data.get("order") in MARKET_SORTS:
+                self.set_preferences({"marketSort": data["order"]})
+            return
+        if action == "setOwnerHidden":
+            owner = github_owner(str(data.get("url", ""))).casefold()
+            hidden = data.get("hidden")
+            if type(hidden) is bool and owner in {name.casefold() for name in self.preferences["owners"]}:
+                owners = set(self.preferences["hiddenOwners"])
+                if hidden:
+                    owners.add(owner)
+                else:
+                    owners.discard(owner)
+                self.set_preferences({"hiddenOwners": sorted(owners)})
+            return
         if action in ("addOwner", "removeOwner"):
             owner = github_owner(str(data.get("url", "")))
             subscriptions = self.preferences["ownerSubscriptions"]
@@ -1321,8 +1373,12 @@ class Store:
             else:
                 updated = [name for name in subscriptions if name.casefold() != owner.casefold()]
             if updated != subscriptions:
-                self.set_preferences({"ownerSubscriptions": updated,
-                                      "owners": trusted_stores.merge_owners(self.trusted_owners, updated)})
+                changes = {"ownerSubscriptions": updated,
+                           "owners": trusted_stores.merge_owners(self.trusted_owners, updated)}
+                if action == "removeOwner":
+                    changes["hiddenOwners"] = [name for name in self.preferences["hiddenOwners"]
+                                               if name != owner.casefold()]
+                self.set_preferences(changes)
                 if action == "removeOwner":
                     self.prune_sources()
                     self.save_release_cache()
@@ -1440,11 +1496,24 @@ class Store:
 
         @releases.use_session(session)
         def worker():
+            snapshot = pages_catalog.load(self.data) or {}
+            indexed = {row["source"]["repo"].casefold(): row["release"]
+                       for rows in snapshot.values() for row in rows}
             metadata = {}
+            limited = None
             for item in doc["addins"]:
                 if self.closed.is_set() or not self.profile_import or self.profile_import["token"] != token:
                     return
                 repo = item["repo"]
+                entry = indexed.get(repo.casefold())
+                if entry:
+                    tags = {entry["tag"], versions.LATEST, *(option["tag"] for option in entry["history"])}
+                    if item["installTarget"] in tags and item["updateTarget"] in tags:
+                        metadata[repo] = entry
+                        continue
+                if limited:
+                    metadata[repo] = limited
+                    continue
                 try:
                     metadata[repo] = releases.latest({"repo": repo, "name": repo.split("/")[1]},
                                                      with_history=True, inspect_package=False)
@@ -1452,9 +1521,8 @@ class Store:
                     deadline = releases.retry_at(session)
                     reason = (Message("ui.rate_limit_retry_at", time=datetime.fromtimestamp(deadline).strftime("%H:%M"))
                               if deadline else Message("github.request_failed"))
-                    for remaining in doc["addins"]:
-                        metadata.setdefault(remaining["repo"], {"error": True, "problem": reason})
-                    break
+                    limited = {"error": True, "problem": reason}
+                    metadata[repo] = limited
                 except Exception as error:
                     metadata[repo] = {"error": True, "problem": error_message(error)}
             self.complete("profileMetadata", (token, metadata))

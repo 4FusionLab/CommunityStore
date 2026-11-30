@@ -88,6 +88,17 @@ class MediaTests(unittest.TestCase):
         self.assertEqual(detail["readmeShot3"], "3.jpg")
         self.assertIn("<table>", detail["about"])
 
+    def test_readme_tries_selected_locale_before_default(self):
+        raw = "https://raw.githubusercontent.com/Org/Example/v1.0.0/"
+        with tempfile.TemporaryDirectory() as folder:
+            cache = media.ArtworkCache(Path(folder))
+            for locale in media.LANGUAGES:
+                with self.subTest(locale=locale), patch.object(cache, "read") as read:
+                    names = [f"README.{locale}.md", "README.md"] if locale != "en" else ["README.md"]
+                    read.side_effect = [None] * (len(names) - 1) + [b"Default"]
+                    self.assertEqual(cache.readme(raw, locale), ("README.md", "Default"))
+                    self.assertEqual([call.args[0] for call in read.call_args_list], [raw + name for name in names])
+
     def test_complete_readme_is_published_before_artwork(self):
         opening = "# Add-in\n\nIntroduction before the first section.\n"
         readme = opening + "\n## Usage\n\n![Example](docs/example.png)\n\n" + "Instructions.\n" * 700 + "\n## Final notes"

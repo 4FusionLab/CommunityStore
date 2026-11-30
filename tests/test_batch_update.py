@@ -54,6 +54,31 @@ class BatchUpdateTests(unittest.TestCase):
         self.store.batch = self.store.pending = None
         self.store.stage_package = self.stage
 
+    def test_staged_store_waits_for_idle_and_reloads_only_its_own_registration(self):
+        store = self.store
+        store.root = Path("CommunityStore")
+        key = self.runtime.os.path.normcase(str(store.root))
+        store.results = queue.SimpleQueue()
+        store.results.put(("selfStaged", ("ready", "")))
+        store.queue_self_reload = Mock()
+        store.publish_state = Mock()
+        store.process_results()
+        store.queue_self_reload.assert_called_once_with(key)
+        self.assertTrue(store.update_ready)
+
+        script = Mock()
+        store.scripts_by_key = {key: script}
+        store.is_idle = Mock(return_value=False)
+        store.operations = {}
+        store.restart_store(key)
+        store.queue_self_reload.assert_called_with(key, delay=1)
+        script.stop.assert_not_called()
+
+        store.is_idle.return_value = True
+        store.restart_store(key)
+        script.stop.assert_called_once_with()
+        script.run.assert_called_once_with(False)
+
     def test_dismissing_guide_persists_once_without_github_or_inventory(self):
         store = self.store
         store.preferences = {"language": "ru", "owners": ["Example"]}
@@ -119,7 +144,7 @@ class BatchUpdateTests(unittest.TestCase):
             self.assertEqual(client_id, store.github_client_id)
             self.assertFalse(cancelled.is_set())
             show_code("ABCD-1234")
-            return bearer
+            return self.runtime.github_auth.Tokens(bearer)
 
         def immediate_thread(*, target, daemon):
             return SimpleNamespace(start=target)

@@ -11,6 +11,22 @@ from CommunityStore import pages_catalog
 
 
 class CatalogBuildTests(unittest.TestCase):
+    def test_rate_limit_wait_resumes_at_current_repository(self):
+        from scripts import build_catalog
+
+        session = build_catalog.releases.GitHubSession(None)
+        session.retry_at = 120
+        sources = [{"repo": "org/a"}, {"repo": "org/b"}]
+        with (patch.object(build_catalog.releases, "public_repositories", return_value=sources) as repos,
+              patch.object(build_catalog.releases, "history",
+                           side_effect=[[], build_catalog.releases.RateLimited(), []]) as history,
+              patch.object(build_catalog.time, "time", return_value=100),
+              patch.object(build_catalog.time, "sleep") as sleep):
+            build_catalog.build_catalog(["org"], session)
+        repos.assert_called_once_with("org")
+        self.assertEqual([call.args[0] for call in history.call_args_list], ["org/a", "org/b", "org/b"])
+        sleep.assert_called_once_with(21)
+
     def test_build_uses_workflow_token_for_repository_metadata(self):
         from scripts import build_catalog
 

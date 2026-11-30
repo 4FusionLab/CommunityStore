@@ -29,21 +29,22 @@ def build_catalog(owners):
     for owner in owners:
         for source in releases.public_repositories(owner):
             repo = source["repo"]
-            history = releases.history(repo)
+            history = releases.history(repo, index_downloads=True)
             if not history:
                 continue
-            latest = releases.latest_option(repo)
+            latest_tag = releases.latest_option(repo)["tag"]
+            total_downloads = sum(option["download_count"] for option in history)
             descriptions = {}
             listed = False
             for platform, arch in TARGETS:
                 def rank(option):
                     return {**option, "assets": releases.ranked_assets(
                         option["assets"], repo, option["tag"], platform, arch)}
-                current = rank(latest)
                 options = [rank(option) for option in history]
-                selected = current if releases.available(current) else next(
+                current = next((option for option in options if option["tag"] == latest_tag), None)
+                selected = current if current and releases.available(current) else next(
                     (option for option in options if releases.available(option)),
-                    current if current["tag"] else options[0])
+                    current or options[0])
                 tag = selected["tag"]
                 if tag not in descriptions:
                     descriptions[tag] = releases.describe_release(source, selected, {})
@@ -51,7 +52,7 @@ def build_catalog(owners):
                 if entry["isAddin"]:
                     catalogs[platform, arch][owner].append({
                         "source": source, "release": {**entry, **selected, "history": options,
-                                                     "historyLatestTag": current["tag"]}})
+                                                     "totalDownloads": total_downloads, "historyLatestTag": latest_tag}})
                     listed = True
             if listed:
                 count += 1

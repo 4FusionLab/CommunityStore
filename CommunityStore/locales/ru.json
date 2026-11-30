@@ -405,5 +405,14 @@
   "ui.language_fr": "Français",
   "ui.language_de": "Deutsch",
   "ui.language_pt-BR": "Português (Brasil)",
-  "ui.language_zh-Hans": "简体中文"
+  "ui.language_zh-Hans": "简体中文",
+  "ui.sort_popularity": "По популярности",
+  "ui.publisher": "Поставщик",
+  "ui.downloads_by_version": "Скачивания по версиям",
+  "ui.downloads_all_time": "За всё время",
+  "ui.downloads_all_versions": "Все версии ({count})",
+  "ui.downloads_collapse": "Свернуть историю",
+  "ui.downloads_no_files": "В релизе нет файлов.",
+  "ui.downloads_note": "Учитываются скачивания всех файлов релиза. Выберите версию, чтобы посмотреть разбивку по файлам.",
+  "ui.release_downloads": "Скачивания файлов всех релизов"
 }

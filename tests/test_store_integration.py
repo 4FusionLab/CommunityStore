@@ -102,17 +102,24 @@ class PublicGitHub:
                 response.headers = {}
                 response.geturl = lambda: url
                 return response
-            if parts[3:] in (["releases", "latest"], ["releases"]):
+            if parts[3] == "releases":
+                versions = list(dict.fromkeys(("1.0.0", version)))
                 def release(package_version):
                     tag = "v" + package_version
                     filename = f"{self.package_names.get(repo, name)}-{tag}.zip"
-                    return {"tag_name": tag, "assets": [{
+                    release_id = versions.index(package_version) + 1
+                    return {"id": release_id, "tag_name": tag, "assets": [{
+                        "id": release_id * 100, "download_count": 7,
                         "name": filename, "browser_download_url": f"https://github.com/{repo}/releases/download/{tag}/{filename}",
                         "digest": "sha256:" + hashlib.sha256(self.archive(repo, package_version)).hexdigest(),
                     }]}
 
-                data = (release(version) if parts[-1] == "latest"
-                        else [release(item) for item in dict.fromkeys((version, "1.0.0"))])
+                if parts[-1] == "assets":
+                    data = release(versions[int(parts[-2]) - 1])["assets"]
+                elif parts[-1] == "latest":
+                    data = release(version)
+                else:
+                    data = [release(item) for item in reversed(versions)]
             elif parts[3:5] == ["git", "trees"]:
                 data = {"tree": [{"path": f"{name}.{ext}", "sha": ext, "type": "blob"} for ext in ("py", "manifest")]}
             elif parts[3:5] == ["git", "blobs"]:
@@ -195,10 +202,10 @@ class StoreIntegrationTests(unittest.TestCase):
 
     def test_marketplace_sort_persists_across_restart(self):
         self.assertEqual(self.start()["settings"]["marketSort"], "stars-desc")
-        self.send("setMarketSort", order="release-asc")
+        self.send("setMarketSort", order="downloads-desc")
         self.runtime.stop(None)
-        self.assertEqual(self.start()["settings"]["marketSort"], "release-asc")
-        self.assertEqual(self.send("setMarketSort", order="invalid")["settings"]["marketSort"], "release-asc")
+        self.assertEqual(self.start()["settings"]["marketSort"], "downloads-desc")
+        self.assertEqual(self.send("setMarketSort", order="invalid")["settings"]["marketSort"], "downloads-desc")
 
     def test_hidden_sources_persist_until_shown_or_removed(self):
         self.start()
@@ -636,8 +643,12 @@ class StoreIntegrationTests(unittest.TestCase):
         self.assertEqual([row["tag"] for row in state["catalog"]], ["v2.0.0"])
         self.assertEqual(self.github.requests, [])
         self.assertEqual(len(self.store.latest[repo]["history"]), 2)
+        self.assertEqual(state["catalog"][0]["totalDownloads"], 14)
         self.pages_index.return_value = None
         self.assertEqual(self.check()["catalog"], state["catalog"])
+        del document["owners"]["4FusionLab"][0]["release"]["totalDownloads"]
+        self.pages_index.return_value = document["owners"]
+        self.assertEqual(self.check()["catalog"][0]["totalDownloads"], 0)
         self.pages_index.return_value = {"4FusionLab": []}
         self.assertEqual(self.check()["catalog"], [])
 

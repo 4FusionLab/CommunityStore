@@ -449,6 +449,7 @@ def ranked_assets(assets, repo, tag, platform=None, mac_arch=None):
     candidates.sort(key=lambda candidate: (-candidate[0], candidate[1]["name"].casefold()))
     return [{
         **{key: item.get(key) for key in ("name", "browser_download_url", "digest")},
+        **({"download_count": item["download_count"]} if "download_count" in item else {}),
         "compatible": bool(rank and isinstance(item.get("digest"), str)
                            and re.fullmatch(r"sha256:[a-f0-9]{64}", item["digest"])),
     } for rank, item in candidates]
@@ -475,24 +476,69 @@ def available(release, *, stable_only=True):
             and (not stable_only or not release.get("prerelease")) and any(asset["compatible"] for asset in release.get("assets", [])))
 
 
-def history(repo):
-    validate_repo(repo)
-    options = []
+def release_pages(path, *, missing_ok=False):
     page = 1
     while True:
-        url = f"https://api.github.com/repos/{repo}/releases?per_page=100&page={page}"
+        url = f"https://api.github.com/{path}?per_page=100&page={page}"
         try:
             with request(url, GITHUB_JSON) as response:
                 data = json.loads(response.read(32 * 1024**2))
                 next_page = 'rel="next"' in response.headers.get("Link", "")
         except HTTPError as error:
-            if page != 1 or error.code != 404:
+            if not missing_ok or page != 1 or error.code != 404:
                 raise
-            return []
-        options.extend(release_option(item, repo) for item in data if not item.get("draft"))
+            return
+        yield from data
         if not next_page:
-            return options
+            return
         page += 1
+
+
+def history(repo, *, index_downloads=False):
+    validate_repo(repo)
+    path = f"repos/{repo}/releases"
+    options = []
+    seen = set()
+    for item in release_pages(path, missing_ok=True):
+        key = item.get("id", item.get("tag_name"))
+        if item.get("draft") or key in seen:
+            continue
+        seen.add(key)
+        if index_downloads:
+            attached = item.get("assets")
+            if attached is None or len(attached) >= 30:
+                attached = release_pages(f"{path}/{item['id']}/assets")
+            assets = {asset["id"]: asset for asset in attached}
+            option = release_option({**item, "assets": assets.values()}, repo)
+            option["attachments"] = [{key: asset[key] for key in ("id", "name", "download_count")}
+                                     for asset in assets.values()]
+            option["download_count"] = sum(asset["download_count"] for asset in assets.values())
+        else:
+            option = release_option(item, repo)
+        options.append(option)
+    return options
+
+
+def download_series(repo, release):
+    """Return release asset counts, using indexed history when it is complete."""
+    history = release.get("history") or []
+    if history and all("attachments" in item and "download_count" in item for item in history):
+        return [{"tag": item["tag"], "date": item["publishedAt"], "prerelease": item["prerelease"],
+                 "files": [[asset["name"], asset["download_count"]] for asset in item["attachments"]]}
+                for item in history]
+    validate_repo(repo)
+    path = f"repos/{repo}/releases"
+    rows = {}
+    for item in release_pages(path, missing_ok=True):
+        if item.get("draft"):
+            continue
+        assets = item["assets"]
+        if len(assets) >= 30:
+            assets = release_pages(f"{path}/{item['id']}/assets")
+        files = {asset["id"]: [asset["name"], asset["download_count"]] for asset in assets}
+        rows[item["id"]] = {"tag": item["tag_name"], "date": item["published_at"],
+                            "prerelease": item["prerelease"], "files": list(files.values())}
+    return list(rows.values())
 
 
 def release_history(repo, latest_tag):

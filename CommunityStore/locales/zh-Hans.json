@@ -405,5 +405,14 @@
   "ui.language_fr": "Français",
   "ui.language_de": "Deutsch",
   "ui.language_pt-BR": "Português (Brasil)",
-  "ui.language_zh-Hans": "简体中文"
+  "ui.language_zh-Hans": "简体中文",
+  "ui.sort_popularity": "按受欢迎程度",
+  "ui.publisher": "发布者",
+  "ui.downloads_by_version": "各版本下载次数",
+  "ui.downloads_all_time": "累计下载",
+  "ui.downloads_all_versions": "所有版本（{count}）",
+  "ui.downloads_collapse": "收起历史记录",
+  "ui.downloads_no_files": "此版本没有文件。",
+  "ui.downloads_note": "统计包含所有发布文件。选择版本可查看各文件的下载次数。",
+  "ui.release_downloads": "所有发行版附件的下载次数"
 }

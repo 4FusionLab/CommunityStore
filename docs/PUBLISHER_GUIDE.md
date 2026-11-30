@@ -55,7 +55,8 @@ A matching manifest ID is the strongest automatic match. The Store can also matc
 
 | Field | Source |
 | --- | --- |
-| Name, publisher, stars | Marketplace uses the GitHub repository name, owner login and repository star count. The catalog sorts by stars. The local detail view uses the name reported by Fusion. |
+| Name, publisher, stars | Marketplace uses the GitHub repository name, owner login and repository star count. The catalog sorts by stars by default. Starting with 1.4.0, **By popularity** ranks indexed add-ins by total downloads across all published releases, including prereleases. The catalog card and detail header show this total next to the download icon. Every attached file counts, including checksums and packages for other platforms. Entries without indexed counts use zero. The local detail view uses the name reported by Fusion. |
+| Downloads by version | Starting with 1.4.0, the detail page shows the five most recent releases below What’s new. Expand a release for file counts or show the full history. Older indexes use GitHub release data when available. |
 | Publisher and author in the lists | Marketplace shows the GitHub owner and, when available, the release manifest author. My Add-ins shows the author reported by Fusion and the GitHub owner if the installation is linked to a repository. |
 | Description | GitHub repository description, falling back to the first usable line of the selected release body. The card shows a short excerpt without Markdown formatting. |
 | Author and installed version | The detail header prefers the author reported by the local Fusion registration. It also shows the manifest's `author` when the Store has discovered it for the selected release. The installed version comes from the installed manifest, with the Fusion registration as fallback. |

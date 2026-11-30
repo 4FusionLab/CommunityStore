@@ -405,5 +405,14 @@
   "ui.language_fr": "Français",
   "ui.language_de": "Deutsch",
   "ui.language_pt-BR": "Português (Brasil)",
-  "ui.language_zh-Hans": "简体中文"
+  "ui.language_zh-Hans": "简体中文",
+  "ui.sort_popularity": "Par popularité",
+  "ui.publisher": "Éditeur",
+  "ui.downloads_by_version": "Téléchargements par version",
+  "ui.downloads_all_time": "Depuis le début",
+  "ui.downloads_all_versions": "Toutes les versions ({count})",
+  "ui.downloads_collapse": "Réduire l’historique",
+  "ui.downloads_no_files": "Aucun fichier publié.",
+  "ui.downloads_note": "Tous les fichiers publiés sont comptés. Sélectionnez une version pour afficher ses fichiers.",
+  "ui.release_downloads": "Téléchargements des fichiers de toutes les versions"
 }

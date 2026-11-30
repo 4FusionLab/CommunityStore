@@ -53,6 +53,54 @@ class PagesCacheTests(unittest.TestCase):
             self.assertEqual(pages_catalog.load(directory), {"4FusionLab": []})
 
 
+class IndexedDownloadTests(unittest.TestCase):
+    def test_downloads_across_release_and_asset_pages(self):
+        from scripts import build_catalog
+        repo = "Org/Tool"
+        source = {"repo": repo, "name": "Tool", "topics": ["fusion-addin"], "stars": 2}
+        base = f"https://api.github.com/repos/{repo}/releases"
+        stable = {"id": 1, "tag_name": "v1.0.0"}
+        preview = {"id": 2, "tag_name": "v2.0.0", "prerelease": True}
+        checksum = {"id": 12, "name": "Tool.zip.sha256", "download_count": 4}
+        package = {"id": 11, "name": "Tool.zip", "download_count": 15,
+                   "browser_download_url": f"https://github.com/{repo}/releases/download/v1.0.0/Tool.zip",
+                   "digest": "sha256:" + "0" * 64}
+        pages = {
+            ("", 1): ([stable], True),
+            ("", 2): ([stable, preview, {"id": 3, "draft": True}], False),
+            ("/1/assets", 1): ([package, checksum], True),
+            ("/1/assets", 2): ([checksum, {"id": 13, "name": "notes.txt", "download_count": 6}], False),
+            ("/2/assets", 1): ([{"id": 14, "name": "demo.png", "download_count": 7}], False),
+        }
+
+        def request(url, accept):
+            path, page = url.removeprefix(base).split("?per_page=100&page=")
+            data, more = pages.pop((path, int(page)))
+            response = io.BytesIO(json.dumps(data).encode())
+            response.headers = {"Link": 'rel="next"' if more else ""}
+            return response
+
+        api = build_catalog.releases
+        with (patch.object(api, "public_repositories", return_value=[source]),
+              patch.object(api, "request", side_effect=request),
+              patch.object(api, "github_json", return_value=stable),
+              patch.object(api, "release_identity", return_value={})):
+            catalogs, count, _ = build_catalog.build_catalog(["Org"])
+        self.assertFalse(pages)
+        self.assertEqual(count, 1)
+        for owners in catalogs.values():
+            row, = pages_catalog.parse({"schemaVersion": 1, "owners": owners})["Org"]
+            release = row["release"]
+            self.assertEqual(release["totalDownloads"], 32)
+            self.assertEqual([item["download_count"] for item in release["history"]], [25, 7])
+            self.assertEqual([item["download_count"] for item in release["attachments"]], [15, 4, 6])
+            series = api.download_series(repo, release)
+            self.assertEqual([row["tag"] for row in series], ["v1.0.0", "v2.0.0"])
+            self.assertEqual(series[1]["files"], [["demo.png", 7]])
+            package, = release["assets"]
+            self.assertEqual((package["name"], package["download_count"]), ("Tool.zip", 15))
+
+
 class IndexedArtworkTests(unittest.TestCase):
     def test_localized_card_and_details_use_only_published_files(self):
         from PIL import Image

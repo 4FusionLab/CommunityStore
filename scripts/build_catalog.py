@@ -22,17 +22,31 @@ README_LANGUAGES = ("en", "ru", "fr", "de", "pt-BR", "zh-Hans")
 TARGETS = (("windows", "x64"), ("mac", "arm64"), ("mac", "x64"))
 
 
-def build_catalog(owners):
+def build_catalog(owners, session=None):
+    def fetch(operation, *args):
+        while True:
+            try:
+                return operation(*args)
+            except releases.SessionEnded:
+                raise
+            except releases.RateLimited:
+                delay = max(1, releases.retry_at(session) - time.time() + 1)
+                print(f"GitHub API quota exhausted. Retrying in {delay:.0f} seconds.", flush=True)
+                time.sleep(delay)
+
+    def repositories(owner):
+        return list(releases.public_repositories(owner))
+
     catalogs = {target: {owner: [] for owner in owners} for target in TARGETS}
     stars = dict.fromkeys(owners, 0)
     count = 0
     for owner in owners:
-        for source in releases.public_repositories(owner):
+        for source in fetch(repositories, owner):
             repo = source["repo"]
-            history = releases.history(repo)
+            history = fetch(releases.history, repo)
             if not history:
                 continue
-            latest = releases.latest_option(repo)
+            latest = fetch(releases.latest_option, repo)
             descriptions = {}
             listed = False
             for platform, arch in TARGETS:
@@ -46,7 +60,7 @@ def build_catalog(owners):
                     current if current["tag"] else options[0])
                 tag = selected["tag"]
                 if tag not in descriptions:
-                    descriptions[tag] = releases.describe_release(source, selected, {})
+                    descriptions[tag] = fetch(releases.describe_release, source, selected, {})
                 entry = descriptions[tag]
                 if entry["isAddin"]:
                     catalogs[platform, arch][owner].append({
@@ -168,7 +182,7 @@ def build(output):
     session = releases.GitHubSession(github_auth.Tokens(token)) if token else None
     with releases.use_session(session):
         directory = json.loads((ROOT / trusted_stores.FILENAME).read_text(encoding="utf-8"))
-        catalogs, count, stars = build_catalog(trusted_stores.parse(directory))
+        catalogs, count, stars = build_catalog(trusted_stores.parse(directory), session)
     output.mkdir(parents=True)
     publish_artwork(catalogs, output / "artwork")
     for (platform, arch), owners in catalogs.items():

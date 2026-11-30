@@ -41,7 +41,7 @@ def candidate(root, current_version, tag, release):
             "notes": (release.get("body") or release.get("notes") or "")[:16000]}
 
 
-def stage(root, release, cancelled, *, progress=None):
+def stage(root, release, cancelled, *, progress=None, live_activation=True):
     if bootstrap.update_disabled(root) or cancelled.is_set():
         return ""
     directory = bootstrap.state_dir(root)
@@ -52,7 +52,7 @@ def stage(root, release, cancelled, *, progress=None):
         return ""
     state = bootstrap.read_state(directory)
     if not should_stage(state, version):
-        return pending_notice(state)
+        return pending_notice(state, live_activation=live_activation)
     work, package, _, _ = releases.stage(SOURCE, release, directory, progress=progress)
     try:
         bootstrap.validate_slot(package, version)
@@ -68,7 +68,7 @@ def stage(root, release, cancelled, *, progress=None):
                 except Exception:
                     shutil.rmtree(destination, ignore_errors=True)
                     raise
-            return pending_notice(state)
+            return pending_notice(state, live_activation=live_activation)
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
@@ -79,8 +79,9 @@ def should_stage(state, version):
                     for key in ("active", "pending") if state.get(key)))
 
 
-def pending_notice(state):
+def pending_notice(state, *, live_activation):
     pending = state.get("pending")
     if pending:
-        return Message("self_update.pending", version=bootstrap.slot_version(pending))
+        key = "self_update.pending" if live_activation else "self_update.restart_fusion"
+        return Message(key, version=bootstrap.slot_version(pending))
     return ""

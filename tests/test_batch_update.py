@@ -79,6 +79,31 @@ class BatchUpdateTests(unittest.TestCase):
         script.stop.assert_called_once_with()
         script.run.assert_called_once_with(False)
 
+    def test_legacy_loader_keeps_staged_update_until_fusion_startup(self):
+        store = self.store
+        store.root = Path("CommunityStore")
+        store.update_release = {"tag": "v2.0.0"}
+        store.results = queue.SimpleQueue()
+        store.publish_state = Mock()
+        store.is_idle = Mock(return_value=True)
+        store.operations = {}
+        state = {"pending": "2.0.0-" + "a" * 32}
+        self.assertFalse(self.runtime.LOADER_ACTIVATES_PENDING_ON_RELOAD)
+        notice = self.runtime.self_update.pending_notice(state, live_activation=False)
+        store.results.put(("selfStaged", (notice, "")))
+        with patch.object(self.runtime.threading, "Timer") as timer:
+            store.process_results()
+            self.assertTrue(store.update_ready)
+            self.assertEqual(store.update_notice.key, "self_update.restart_fusion")
+            store.reload_addin({"key": "store", "name": "Community Store", "self": True})
+            store.prepare_self_update("v2.0.0")
+            timer.assert_not_called()
+            self.assertFalse(store.self_reload_pending)
+            self.assertEqual(store.notice, notice)
+            with patch.object(self.runtime, "LOADER_ACTIVATES_PENDING_ON_RELOAD", True):
+                store.queue_self_reload("store")
+                timer.return_value.start.assert_called_once_with()
+
     def test_dismissing_guide_persists_once_without_github_or_inventory(self):
         store = self.store
         store.preferences = {"language": "ru", "owners": ["Example"]}

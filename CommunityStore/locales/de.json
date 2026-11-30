@@ -114,6 +114,7 @@
   "runtime.wait_install": "Warten Sie, bis die Installation abgeschlossen ist.",
   "self_update.missing_zip": "Das Community Store-Release enthält keine ZIP-Datei mit GitHub-SHA-256-Prüfsumme.",
   "self_update.pending": "Version {version} heruntergeladen. Wartet auf den Start in Fusion.",
+  "self_update.restart_fusion": "Version {version} wurde heruntergeladen. Aktivieren Sie den automatischen Start von Community Store und starten Sie Fusion neu, um das Update anzuwenden.",
   "ui.about_addin": "Über dieses Zusatzmodul",
   "ui.action_for_addin": "{action} · {name}",
   "ui.actions_for_addin": "Aktionen für {name}",

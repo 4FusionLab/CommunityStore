@@ -114,6 +114,7 @@
   "runtime.wait_install": "请等待安装完成。",
   "self_update.missing_zip": "此 Community Store 发行版没有附带 GitHub SHA-256 校验和的 ZIP。",
   "self_update.pending": "版本 {version} 已下载，正在等待在 Fusion 中启动。",
+  "self_update.restart_fusion": "版本 {version} 已下载。请启用 Community Store 的自动启动，然后重新启动 Fusion 以应用更新。",
   "ui.about_addin": "关于此插件",
   "ui.action_for_addin": "{action} · {name}",
   "ui.actions_for_addin": "{name} 的操作",

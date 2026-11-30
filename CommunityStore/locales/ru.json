@@ -114,6 +114,7 @@
   "runtime.wait_install": "Дождитесь завершения установки.",
   "self_update.missing_zip": "В релизе Community Store нет ZIP с SHA-256 от GitHub.",
   "self_update.pending": "Версия {version} загружена. Ожидает запуска в Fusion.",
+  "self_update.restart_fusion": "Версия {version} загружена. Включите автозапуск Community Store и перезапустите Fusion, чтобы применить обновление.",
   "ui.about_addin": "Об аддине",
   "ui.action_for_addin": "{action} · {name}",
   "ui.actions_for_addin": "Действия для «{name}»",

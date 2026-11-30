@@ -149,6 +149,7 @@ CommunityStore.stop(context)
                 with self.subTest(version=version):
                     runtime = bootstrap.launch(self.root, STARTUP)
                     try:
+                        self.assertTrue(runtime.LOADER_ACTIVATES_PENDING_ON_RELOAD)
                         controller = runtime._controller
                         self.assertEqual(controller.version, version)
                         self.assertEqual(controller.addin_root, managed.parent)

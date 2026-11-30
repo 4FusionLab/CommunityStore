@@ -153,6 +153,7 @@ def start_runtime(code, root, version, notice, context, disabled):
     try:
         diagnostics.event("loader.start", version=diagnostics.version(version), staged=code.parent.name == UPDATE_DIR)
         runtime = importlib.import_module(".runtime", name)
+        runtime.LOADER_ACTIVATES_PENDING_ON_RELOAD = True
         runtime.run(context, root, version, notice, disabled)
         return runtime
     except BaseException as error:

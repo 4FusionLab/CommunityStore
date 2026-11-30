@@ -114,6 +114,7 @@
   "runtime.wait_install": "Wait for the installation to finish.",
   "self_update.missing_zip": "The Community Store release has no ZIP with a GitHub SHA-256 checksum.",
   "self_update.pending": "Version {version} downloaded. Waiting to start in Fusion.",
+  "self_update.restart_fusion": "Version {version} downloaded. Enable Run on Startup for Community Store and restart Fusion to activate it.",
   "ui.about_addin": "About this add-in",
   "ui.action_for_addin": "{action} · {name}",
   "ui.actions_for_addin": "Actions for {name}",

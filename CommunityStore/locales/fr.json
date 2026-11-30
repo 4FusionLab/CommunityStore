@@ -114,6 +114,7 @@
   "runtime.wait_install": "Attendez la fin de l’installation.",
   "self_update.missing_zip": "La version de Community Store ne contient aucun ZIP accompagné d’une somme SHA-256 GitHub.",
   "self_update.pending": "Version {version} téléchargée. En attente du lancement dans Fusion.",
+  "self_update.restart_fusion": "La version {version} a été téléchargée. Activez le démarrage automatique de Community Store, puis redémarrez Fusion pour appliquer la mise à jour.",
   "ui.about_addin": "À propos de ce complément",
   "ui.action_for_addin": "{action} · {name}",
   "ui.actions_for_addin": "Actions pour {name}",

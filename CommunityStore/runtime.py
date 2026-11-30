@@ -24,6 +24,8 @@ from .config import COMMAND_ID, DISPLAY_NAME, GITHUB_OAUTH_CLIENT_ID
 from .core import github_owner, manifest_id
 from .localization import LANGUAGES, SYSTEM, Message, catalog, error_message, palette_catalog, selected_language, translate
 
+# The installed loader sets this on the fresh runtime module before run().
+LOADER_ACTIVATES_PENDING_ON_RELOAD = False
 CODE_ROOT = Path(__file__).resolve().parent
 PALETTE_ID = "4FusionLab.CommunityStore.Palette"
 PALETTE_WIDTH, PALETTE_HEIGHT = 1000, 780
@@ -151,7 +153,7 @@ class Store:
         if not self.update_disabled:
             try:
                 state = bootstrap.read_state(bootstrap.state_dir(root))
-                pending = self_update.pending_notice(state)
+                pending = self_update.pending_notice(state, live_activation=LOADER_ACTIVATES_PENDING_ON_RELOAD)
                 if pending and bootstrap.version_key(bootstrap.slot_version(state["pending"])) > bootstrap.version_key(version):
                     self.update_ready = True
                     self.update_notice = pending
@@ -542,6 +544,9 @@ class Store:
         self.observe(row, not running, stopped if running else None)
 
     def queue_self_reload(self, key, delay=0.15):
+        if self.update_ready and not LOADER_ACTIVATES_PENDING_ON_RELOAD:
+            self.notice = self.update_notice
+            return
         self.self_reload_pending = True
         timer = threading.Timer(delay, self.complete, args=("reloadSelf", key))
         timer.daemon = True
@@ -1782,7 +1787,10 @@ class Store:
 
     def prepare_self_update(self, tag):
         release = self.update_release
-        if (self.update_disabled or self.update_ready or self.update_downloading
+        if self.update_ready:
+            self.notice = self.update_notice
+            return
+        if (self.update_disabled or self.update_downloading
                 or not release or release["tag"] != tag):
             raise ValueError(Message("runtime.compatible_release_unavailable"))
         self.update_downloading = True
@@ -1794,6 +1802,7 @@ class Store:
         def worker():
             try:
                 notice = self_update.stage(self.root, release, self.closed,
+                                           live_activation=LOADER_ACTIVATES_PENDING_ON_RELOAD,
                                            progress=lambda *value: self.complete("selfProgress", value))
                 diagnostics.event("store.update_staged", target=diagnostics.version(tag))
                 self.complete("selfStaged", (notice, ""))

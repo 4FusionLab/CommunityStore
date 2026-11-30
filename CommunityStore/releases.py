@@ -378,8 +378,8 @@ def release_option(data, repo):
     }
 
 
-def ranked_assets(assets, repo, tag):
-    candidates = [(package_rank(item, repo), item) for item in assets if release_zip(item, repo, tag)]
+def ranked_assets(assets, repo, tag, platform=None, mac_arch=None):
+    candidates = [(package_rank(item, repo, platform, mac_arch), item) for item in assets if release_zip(item, repo, tag)]
     candidates.sort(key=lambda candidate: (-candidate[0], candidate[1]["name"].casefold()))
     return [{
         **{key: item.get(key) for key in ("name", "browser_download_url", "digest")},
@@ -433,8 +433,7 @@ def release_history(repo, latest_tag):
     return {"history": history(repo), "historyLatestTag": latest_tag, "historyChecked": int(time.time())}
 
 
-def latest(source, previous=None, *, with_history=False, refresh_history=True, inspect_package=True):
-    repo = source["repo"]
+def latest_option(repo):
     validate_repo(repo)
     try:
         data = github_json(f"repos/{repo}/releases/latest")
@@ -442,7 +441,12 @@ def latest(source, previous=None, *, with_history=False, refresh_history=True, i
         if error.code != 404:
             raise
         data = {}
-    option = release_option(data, repo)
+    return release_option(data, repo)
+
+
+def latest(source, previous=None, *, with_history=False, refresh_history=True, inspect_package=True):
+    repo = source["repo"]
+    option = latest_option(repo)
     previous = previous or {}
     restored = refresh_cached_release(previous, repo) if "history" in previous else {}
     history_cache = {key: restored[key] for key in ("history", "historyLatestTag", "historyChecked")
@@ -465,6 +469,10 @@ def latest(source, previous=None, *, with_history=False, refresh_history=True, i
         selected = option if option["tag"] else next(iter(all_options), None)
     if not selected:
         return {"error": "no_releases", **history_cache}
+    return {**describe_release(source, selected, previous, inspect_package), **history_cache}
+
+
+def describe_release(source, selected, previous, inspect_package=True):
     tag, assets = selected["tag"], selected["assets"]
     description = source.get("description", "")
     declared_addin = bool(ADDIN_TOPICS.intersection(source.get("topics", [])))
@@ -478,7 +486,6 @@ def latest(source, previous=None, *, with_history=False, refresh_history=True, i
             identity = packaged_identity(source, tag, assets)
     return {
         **selected, "identity": identity, "identityChecked": True, "isAddin": bool(identity or declared_addin),
-        **history_cache,
         "description": description or release_description(selected["notes"]),
         "stars": int(source.get("stars", 0)),
     }
@@ -504,7 +511,7 @@ def release_zip(asset, repo, tag=None):
     return bool(asset_tag and unquote(filename) == name and (tag is None or unquote(asset_tag) == tag))
 
 
-def package_rank(asset, repo, platform=None):
+def package_rank(asset, repo, platform=None, mac_arch=None):
     platform = platform or PLATFORM
     if not release_zip(asset, repo):
         return 0
@@ -523,7 +530,7 @@ def package_rank(asset, repo, platform=None):
     if ((mac or "universal2" in tokens) and platform != "mac") or (windows and platform != "windows"):
         return 0
     architectures = {ASSET_ARCHITECTURES[token] for token in tokens & ASSET_ARCHITECTURES.keys()}
-    expected = "x64" if platform == "windows" else MAC_ARCH
+    expected = "x64" if platform == "windows" else (mac_arch or MAC_ARCH)
     if architectures and (not (mac or windows) or architectures != {expected}):
         return 0
     return 3 if mac or windows else 2 if tokens & {"universal", "universal2"} else 1
@@ -567,7 +574,8 @@ def packaged_identity(source, tag, assets):
         return {}
     with tempfile.TemporaryDirectory(prefix="community-store-discovery-") as directory:
         for asset in assets:
-            if not any(package_rank(asset, source["repo"], platform) for platform in ("mac", "windows")):
+            if not any(package_rank(asset, source["repo"], platform, arch) for platform, arch in
+                       (("mac", "arm64"), ("mac", "x64"), ("windows", "x64"))):
                 continue
             if not asset.get("digest"):
                 continue

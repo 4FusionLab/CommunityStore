@@ -155,6 +155,8 @@ class StoreIntegrationTests(unittest.TestCase):
         self.enterContext(patch.object(diagnostics, "event"))
         self.enterContext(patch.object(diagnostics, "failure"))
         self.enterContext(patch.object(releases, "_retry_at", 0))
+        # An owner added after the Pages snapshot uses direct discovery.
+        self.pages_index = self.enterContext(patch.object(self.runtime.pages_catalog, "load", return_value={}))
         self.fetch_trusted = self.enterContext(patch.object(trusted_stores, "fetch", return_value=trusted_stores.FALLBACK_OWNERS))
         self.enterContext(patch.dict(self.runtime.os.environ, {"COMMUNITY_STORE_GITHUB_CLIENT_ID": "fixture_app"}))
         self.vault = Mock()
@@ -532,6 +534,28 @@ class StoreIntegrationTests(unittest.TestCase):
         self.assertEqual(private.geturl(), "https://github.com/4FusionLab/CommunityStore/blob/main/SECURITY.ru.md")
         with patch.object(self.runtime.webbrowser, "open", return_value=False):
             self.assertTrue(self.send("report", kind="security")["notice"])
+
+    def test_pages_catalog_serves_trusted_releases_without_repo_requests(self):
+        from scripts import build_pages
+
+        repo = "4FusionLab/ExporTo"
+        self.github.versions[repo] = "2.0.0"
+        with patch.dict(os.environ, {"GITHUB_TOKEN": ""}):
+            build_pages.build(self.root / "site")
+        files = sorted((self.root / "site/catalog").glob("*.json"))
+        self.assertEqual(len(files), 3)
+        document = json.loads(files[0].read_bytes())
+        self.pages_index.return_value = document["owners"]
+        self.github.requests.clear()
+        self.start()
+        state = self.check()
+        self.assertEqual([row["tag"] for row in state["catalog"]], ["v2.0.0"])
+        self.assertEqual(self.github.requests, [])
+        self.assertEqual(len(self.store.latest[repo]["history"]), 2)
+        self.pages_index.return_value = None
+        self.assertEqual(self.check()["catalog"], state["catalog"])
+        self.pages_index.return_value = {"4FusionLab": []}
+        self.assertEqual(self.check()["catalog"], [])
 
     def test_catalog_recovers_from_network_and_session_failures(self):
         self.start()

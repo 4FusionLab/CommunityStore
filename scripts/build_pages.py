@@ -6,39 +6,70 @@ from pathlib import Path
 import re
 import shutil
 
-from CommunityStore import releases, trusted_stores
+from CommunityStore import pages_catalog, releases, trusted_stores
 
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def catalog_stats(owners):
-    seen = set()
+TARGETS = (("windows", "x64"), ("mac", "arm64"), ("mac", "x64"))
+
+
+def build_catalog(owners):
+    catalogs = {target: {owner: [] for owner in owners} for target in TARGETS}
+    stars = dict.fromkeys(owners, 0)
     count = 0
-    stars = {}
     for owner in owners:
-        stars[owner] = 0
         for source in releases.public_repositories(owner):
-            key = source["repo"].casefold()
-            if key in seen:
+            repo = source["repo"]
+            history = releases.history(repo)
+            if not history:
                 continue
-            seen.add(key)
-            entry = releases.latest(source)
-            if entry.get("tag") and entry.get("isAddin"):
+            latest = releases.latest_option(repo)
+            descriptions = {}
+            listed = False
+            for platform, arch in TARGETS:
+                def rank(option):
+                    return {**option, "assets": releases.ranked_assets(
+                        option["assets"], repo, option["tag"], platform, arch)}
+                current = rank(latest)
+                options = [rank(option) for option in history]
+                selected = current if releases.available(current) else next(
+                    (option for option in options if releases.available(option)),
+                    current if current["tag"] else options[0])
+                tag = selected["tag"]
+                if tag not in descriptions:
+                    descriptions[tag] = releases.describe_release(source, selected, {})
+                entry = descriptions[tag]
+                if entry["isAddin"]:
+                    catalogs[platform, arch][owner].append({
+                        "source": source, "release": {**entry, **selected, "history": options,
+                                                     "historyLatestTag": current["tag"]}})
+                    listed = True
+            if listed:
                 count += 1
                 stars[owner] += source["stars"]
-    return count, stars
+    return catalogs, count, stars
 
 
 def build(destination):
-    # Finish discovery before creating any publishable output. GitHub/network
-    # errors propagate so Pages keeps the last successful deployment.
     token = os.environ.get("GITHUB_TOKEN")
     session = releases.GitHubSession(token) if token else None
     with releases.use_session(session):
         directory = json.loads((ROOT / trusted_stores.FILENAME).read_text(encoding="utf-8"))
-        count, stars = catalog_stats(trusted_stores.parse(directory))
+        catalogs, count, stars = build_catalog(trusted_stores.parse(directory))
     shutil.copytree(ROOT / "docs/pages", destination)
+    output = destination / "catalog"
+    output.mkdir()
+    for (platform, arch), owners in catalogs.items():
+        for entries in owners.values():
+            entries.sort(key=lambda entry: entry["source"]["repo"].casefold())
+        payload = json.dumps(
+            {"schemaVersion": 1, "owners": owners}, ensure_ascii=False,
+            separators=(",", ":"), sort_keys=True).encode("utf-8")
+        if len(payload) > pages_catalog.MAX_BYTES:
+            raise ValueError("Catalog exceeds the client download limit")
+        (output / f"v1-{platform}-{arch}.json").write_bytes(payload)
     (destination / "author-stars.js").write_text(
         "const catalogAuthorStars = " + json.dumps(stars, indent=2) + ";\n", encoding="utf-8"
     )

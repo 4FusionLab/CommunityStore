@@ -224,6 +224,7 @@ class BatchUpdateTests(unittest.TestCase):
         cached = {**self.release, "history": [self.release]}
         store.latest = {repo: cached}
         store.discovered = {"Org": [self.source]}
+        store.trusted_owners = ()
         store.preferences = {"owners": ["Org"]}
         store.history_requested = {repo}
         store.last_check = 900

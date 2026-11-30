@@ -19,7 +19,7 @@ from uuid import uuid4
 
 import adsk.core
 
-from . import bootstrap, credentials, diagnostics, github_auth, inventory, media, profiles, releases, reporting, self_update, trusted_stores, versions
+from . import bootstrap, credentials, diagnostics, github_auth, inventory, media, pages_catalog, profiles, releases, reporting, self_update, trusted_stores, versions
 from .config import COMMAND_ID, DISPLAY_NAME, GITHUB_OAUTH_CLIENT_ID
 from .core import github_owner, manifest_id
 from .localization import LANGUAGES, SYSTEM, Message, catalog, error_message, palette_catalog, selected_language, translate
@@ -657,7 +657,8 @@ class Store:
     def check(self):
         self.refresh_trusted_sources()
         session = self.github_session
-        if self.checking or releases.retry_at(session) > time.time():
+        trusted = set(self.trusted_owners).intersection(self.preferences["owners"])
+        if self.checking or (not trusted and releases.retry_at(session) > time.time()):
             return
         self.checking = True
         owners = tuple(self.preferences["owners"])
@@ -711,11 +712,29 @@ class Store:
 
         @releases.use_session(session)
         def worker():
+            indexed = pages_catalog.load(self.data) if trusted else {}
+            catalog_repos = set()
+            for owner in trusted:
+                # An unavailable snapshot keeps the last known rows, including pre-index caches.
+                if indexed is not None and owner not in indexed:
+                    # A newly approved owner can precede the next Pages deployment.
+                    continue
+                if indexed is not None:
+                    rows = indexed[owner]
+                    cached[owner] = [row["source"] for row in rows]
+                    previous.update({row["source"]["repo"]: row["release"] for row in rows})
+                    errors.pop(owner, None)
+                else:
+                    errors[owner] = "Pages catalog unavailable"
+                catalog_repos.update(source["repo"] for source in cached.get(owner, []))
+                done_owners.add(owner)
+                pages.pop(owner, None)
+            done_repos.update(catalog_repos)
             # Populate legacy caches before unrelated discovery or self-update requests.
             for source in self.sources(cached, owners):
                 repo = source["repo"]
                 entry = previous.get(repo, {})
-                if (self.closed.is_set() or not entry.get("isAddin") or not entry.get("tag")
+                if (repo in catalog_repos or self.closed.is_set() or not entry.get("isAddin") or not entry.get("tag")
                         or "history" in entry or repo in requested or not installed_source(source, entry)):
                     continue
                 try:
@@ -725,7 +744,7 @@ class Store:
                 if warmed is not entry:
                     previous[repo] = warmed
                     self.complete("installedReleases", (cached, {repo: warmed}))
-            if check_store:
+            if check_store and releases.retry_at(session) <= time.time():
                 try:
                     release = self_update.discover(self.root, self.version, self.closed)
                     self.complete("selfRelease", (release, ""))
@@ -759,13 +778,15 @@ class Store:
                     pages.pop(owner, None)
                     errors.pop(owner, None)
                 done_owners.add(owner)
-            completed = set()
+            completed = {repo for repo in requested & catalog_repos if "history" in previous.get(repo, {})}
             sources = {source["repo"]: source for source in self.sources(discovered, owners)}
             result = {repo: previous[repo] for repo in sources if repo in previous}
             priority, pending = [], []
             for repo, source in sources.items():
                 entry = previous.get(repo, {})
                 local = installed_source(source, entry)
+                if repo in catalog_repos:
+                    continue
                 if repo not in done_repos or repo in requested or (local and "history" not in entry):
                     (priority if local else pending).append(source)
             if releases.retry_at(session) <= time.time() and not (session and session.ended.is_set()):

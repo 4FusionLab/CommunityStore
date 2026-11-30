@@ -35,7 +35,7 @@ const catalogAuthorStars = {
   "Chr215": 0,
   "DavidTruyens": 0,
   "RonnyM82": 1,
-  "Saint-Francis-Robotics-Team2367": 1,
+  "Saint-Francis-Robotics-Team2367": 2,
   "ankycheng": 0,
   "arashsajjadi": 0,
   "bkgravely": 0,

@@ -105,8 +105,8 @@
                 href="https://github.com/4FusionLab/CommunityStore/blob/main/trusted-stores.json"
                 >trusted-stores.json</a
             >. After approving a request, maintainers add the GitHub login to
-            the <code>owners</code> array and merge the change into
-            <code>main</code>. This file is outside the add-in release paths, so
+            the <code>additionalOwners</code> array and merge the change into
+            <code>main</code>. Clients through 1.2.0 read the original 32 entries in <code>owners</code>. This file is outside the add-in release paths, so
             a change to this file alone updates the directory without publishing
             a new Store release. Community Store checks for changes at launch,
             when the palette opens, and during catalog checks. It keeps the last

@@ -339,8 +339,9 @@ async function showDefaultSources() {
         );
         if (response.ok) {
             const config = await response.json();
-            if (config.schemaVersion === 1 && Array.isArray(config.owners) && config.owners.length <= 32)
-                owners = config.owners;
+            const additional = config.additionalOwners ?? [];
+            if (config.schemaVersion === 1 && Array.isArray(config.owners) && Array.isArray(additional))
+                owners = [...config.owners, ...additional];
         }
     } catch {
         // The build snapshot is also available offline.

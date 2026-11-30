@@ -1,4 +1,4 @@
-"""Build the bilingual Pages artifact with a fresh default Marketplace count."""
+"""Build the platform catalogs and their artwork for publication."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
@@ -6,8 +6,6 @@ import io
 import json
 import os
 from pathlib import Path
-import re
-import shutil
 import tempfile
 import time
 from http.client import HTTPException
@@ -165,15 +163,13 @@ def publish_artwork(catalogs, output):
         list(pool.map(publish, groups.values()))
 
 
-def build(destination):
+def build(output):
     token = os.environ.get("GITHUB_TOKEN")
     session = releases.GitHubSession(token) if token else None
     with releases.use_session(session):
         directory = json.loads((ROOT / trusted_stores.FILENAME).read_text(encoding="utf-8"))
         catalogs, count, stars = build_catalog(trusted_stores.parse(directory))
-    shutil.copytree(ROOT / "docs/pages", destination)
-    output = destination / "catalog"
-    output.mkdir()
+    output.mkdir(parents=True)
     publish_artwork(catalogs, output / "artwork")
     for (platform, arch), owners in catalogs.items():
         for entries in owners.values():
@@ -184,20 +180,11 @@ def build(destination):
         if len(payload) > pages_catalog.MAX_BYTES:
             raise ValueError("Catalog exceeds the client download limit")
         (output / f"v1-{platform}-{arch}.json").write_bytes(payload)
-    (destination / "author-stars.js").write_text(
-        "const catalogAuthorStars = " + json.dumps(stars, indent=2) + ";\n", encoding="utf-8"
+    (output / "author-stars.js").write_text(
+        "const catalogAuthorStars = " + json.dumps(stars, indent=2) + ";\n"
+        + f"const catalogAddinCount = {count};\n", encoding="utf-8",
     )
-    for page in ("index.html", "ru/index.html"):
-        path = destination / page
-        html, changes = re.subn(
-            r'(<strong data-catalog-count>)\d+(</strong>)',
-            lambda match: f"{match[1]}{count}{match[2]}",
-            path.read_text(encoding="utf-8"),
-        )
-        if changes != 1:
-            raise ValueError(f"Expected exactly one catalog count in {page}")
-        path.write_text(html, encoding="utf-8")
-    print(f"Built Pages with {count} add-ins in the default catalog.")
+    print(f"Built the catalog with {count} add-ins.")
 
 
 if __name__ == "__main__":

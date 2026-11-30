@@ -1,69 +1,38 @@
-name: Publish Community Store Pages
+name: Publish Community Store website
 
 on:
-  schedule:
-    - cron: '17 * * * *'
   workflow_dispatch:
-  pull_request:
-    paths:
-      - CommunityStore/pages_catalog.py
-      - CommunityStore/media.py
-      - CommunityStore/localization.py
-      - CommunityStore/releases.py
-      - scripts/requirements-pages.txt
-      - scripts/build_pages.py
-      - .github/workflows/pages.yml
   push:
     branches: [main]
     paths:
       - docs/pages/**
-      - trusted-stores.json
-      - CommunityStore/pages_catalog.py
-      - CommunityStore/media.py
-      - CommunityStore/localization.py
-      - CommunityStore/releases.py
-      - scripts/requirements-pages.txt
-      - scripts/build_pages.py
+      - scripts/publish_pages_snapshot.sh
       - .github/workflows/pages.yml
 
 permissions:
   contents: read
 
-concurrency:
-  group: community-store-pages-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
-  build:
+  website:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    concurrency:
+      group: pages-site-publication
+      cancel-in-progress: false
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.12'
-      - run: python -m pip install -r scripts/requirements-pages.txt
-      - name: Build the default catalog and site
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: python3 -m scripts.build_pages "$RUNNER_TEMP/pages"
-      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
-        with:
-          path: ${{ runner.temp }}/pages
+      - name: Publish the static site revision
+        run: |
+          test -s docs/pages/index.html
+          test -s docs/pages/ru/index.html
+          bash scripts/publish_pages_snapshot.sh site docs/pages
 
   deploy:
-    if: github.ref == 'refs/heads/main'
-    needs: build
-    runs-on: ubuntu-latest
+    needs: website
     permissions:
+      contents: read
       pages: write
       id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.publish.outputs.page_url }}
-    steps:
-      - name: Publish Pages
-        id: publish
-        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
+    uses: ./.github/workflows/deploy-pages.yml

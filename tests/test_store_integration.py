@@ -536,13 +536,15 @@ class StoreIntegrationTests(unittest.TestCase):
             self.assertTrue(self.send("report", kind="security")["notice"])
 
     def test_pages_catalog_serves_trusted_releases_without_repo_requests(self):
-        from scripts import build_pages
+        from scripts import build_catalog
 
         repo = "4FusionLab/ExporTo"
         self.github.versions[repo] = "2.0.0"
         with patch.dict(os.environ, {"GITHUB_TOKEN": ""}), patch("CommunityStore.media.fetch", return_value=None):
-            build_pages.build(self.root / "site")
-        files = sorted((self.root / "site/catalog").glob("*.json"))
+            build_catalog.build(self.root / "catalog")
+        files = sorted((self.root / "catalog").glob("v1-*.json"))
+        self.assertIn("const catalogAddinCount = 3;", (self.root / "catalog/author-stars.js").read_text())
+        self.assertFalse((self.root / "catalog/index.html").exists())
         self.assertEqual(len(files), 3)
         document = json.loads(files[0].read_bytes())
         self.pages_index.return_value = document["owners"]

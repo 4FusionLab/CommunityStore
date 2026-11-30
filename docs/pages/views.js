@@ -329,20 +329,9 @@ function animateAuthors(list) {
 
 async function showDefaultSources() {
     const stars = typeof catalogAuthorStars === "object" ? catalogAuthorStars : {};
-    let owners = Object.keys(stars);
-    try {
-        const response = await fetch(
-            "https://raw.githubusercontent.com/4FusionLab/CommunityStore/refs/heads/main/trusted-stores.json",
-            { cache: "no-cache", referrerPolicy: "no-referrer" },
-        );
-        if (response.ok) {
-            const config = await response.json();
-            if (config.schemaVersion === 1 && Array.isArray(config.owners) && config.owners.length <= 32)
-                owners = config.owners;
-        }
-    } catch {
-        // The build snapshot is also available offline.
-    }
+    const owners = Object.keys(stars);
+    if (typeof catalogAddinCount === "number")
+        document.querySelector("[data-catalog-count]").textContent = catalogAddinCount;
     const list = document.querySelector("[data-owners]");
     for (const owner of new Set(owners)) {
         if (

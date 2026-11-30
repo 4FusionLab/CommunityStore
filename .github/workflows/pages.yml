@@ -2,13 +2,21 @@ name: Publish Community Store Pages
 
 on:
   schedule:
-    - cron: '17 4 * * 1'
+    - cron: '17 * * * *'
   workflow_dispatch:
+  pull_request:
+    paths:
+      - CommunityStore/pages_catalog.py
+      - CommunityStore/releases.py
+      - scripts/build_pages.py
+      - .github/workflows/pages.yml
   push:
     branches: [main]
     paths:
       - docs/pages/**
       - trusted-stores.json
+      - CommunityStore/pages_catalog.py
+      - CommunityStore/releases.py
       - scripts/build_pages.py
       - .github/workflows/pages.yml
 
@@ -16,19 +24,18 @@ permissions:
   contents: read
 
 concurrency:
-  group: community-store-pages
+  group: community-store-pages-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Count default catalog entries and build site
+      - name: Build the default catalog and site
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python3 -m scripts.build_pages "$RUNNER_TEMP/pages"
@@ -37,6 +44,7 @@ jobs:
           path: ${{ runner.temp }}/pages
 
   deploy:
+    if: github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     permissions:

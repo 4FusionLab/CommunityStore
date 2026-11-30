@@ -22,6 +22,8 @@ To list your GitHub profile or organization by default, open a public request wi
 
 Community Store maintainers manage default owners in [trusted-stores.json](../trusted-stores.json). After approving a request, maintainers add the GitHub login to the `owners` array and merge the change into `main`. This file is outside the add-in release paths, so a change to this file alone updates the directory without publishing a new Store release. Community Store checks for changes at launch, when the palette opens, and during catalog checks. It keeps the last valid list for offline use and preserves manually added sources. A fresh installation uses `4FusionLab` until it retrieves a valid list.
 
+The Pages-enabled client reads default catalog entries and version history from snapshots built hourly by GitHub Actions. Allow time for the next successful Pages deployment and client refresh after publishing a release. Manually subscribed owners outside the default catalog are checked directly on GitHub.
+
 ## Package and publish a release
 
 1. Choose a tag such as `v1.2.0` and embed `"version": "1.2.0"` in the ZIP manifest. The Store compares numeric versions. It accepts two to four numeric components, an optional `v` prefix, and optional `+build` metadata, which is ignored when comparing versions. Tags such as `v1.2.0-beta.1` do not qualify for installation. Mark previews as pre-releases on GitHub. They can appear in Marketplace with a GitHub link, while Store installation and version targets use stable releases.

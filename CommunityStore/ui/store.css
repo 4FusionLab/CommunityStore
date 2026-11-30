@@ -195,8 +195,9 @@ main:has(#installed:not([hidden])) {scrollbar-gutter:stable}
 #notice-dismiss:hover {background:var(--hover)}
 table {width:100%;border-collapse:separate;border-spacing:0}
 .installed-table {table-layout:fixed}
+.installed-table .store-row:not(:last-child) {--row-divider:3px solid var(--line)}
 .installed-table thead {position:sticky;top:0;z-index:1;background:var(--surface)}
-.installed-table th, .installed-table td {padding:5px 4px;text-align:center;border-bottom:1px solid var(--soft-line)}
+.installed-table th, .installed-table td {padding:5px 4px;text-align:center;border-bottom:var(--row-divider,1px solid var(--soft-line))}
 .installed-table thead th {font-size:11px;line-height:1.2;font-weight:650;color:var(--secondary);height:32px;vertical-align:middle;border-block-start:1px solid var(--soft-line)}
 .installed-table :is(.source-cell,.author-cell) {display:none;text-align:start;overflow-wrap:anywhere}
 .installed-credits {display:flex;flex-wrap:wrap;gap:1px 8px;margin-top:1px;color:var(--muted);font-size:12px;font-weight:450}
@@ -453,7 +454,7 @@ fieldset label.unavailable { color: var(--muted); }
   #toolbar:has(#sources:not([hidden])) #check:not([data-checking]) span {display:none}
   .installed-table, .installed-table tbody {display:block}
   .installed-table thead {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-  .installed-table tbody tr {display:grid;grid-template-columns:22px minmax(90px,1fr) minmax(96px,1fr) repeat(2,minmax(0,1fr)) 32px;gap:5px 6px;align-items:start;padding:8px 3px;border-bottom:1px solid var(--soft-line)}
+  .installed-table tbody tr {display:grid;grid-template-columns:22px minmax(90px,1fr) minmax(96px,1fr) repeat(2,minmax(0,1fr)) 32px;gap:5px 6px;align-items:start;padding:8px 3px;border-bottom:var(--row-divider,1px solid var(--soft-line))}
   .installed-table tbody :is(th,td) {width:auto;min-width:0;padding:0;border:0;text-align:start}
   .installed-table .selection-cell {grid-column:1;grid-row:1;align-self:center;text-align:center}
   .installed-table .identity-cell {grid-column:2/-2;grid-row:1}

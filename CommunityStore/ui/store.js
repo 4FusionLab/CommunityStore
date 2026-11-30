@@ -461,6 +461,7 @@ function installedRow(row) {
   const tr = node("tr");
   tr.setAttribute("role", "row");
   tr.dataset.row = row.key;
+  if (row.self) tr.classList.add("store-row");
   const cell = (name, label, heading = false) => {
     const element = node(heading ? "th" : "td", name + "-cell");
     element.setAttribute("role", heading ? "rowheader" : "cell");
@@ -964,14 +965,16 @@ function render() {
   if (detail) {
     renderDetails(details.local, details.entry, details.installations);
   } else if (tab === "installed") {
-    const rows = state.installed.filter((row) => matches(row) &&
+    const matching = state.installed.filter((row) => matches(row) &&
       (!updatesOnly || row.update || row.newerTag));
-    if (search || updatesOnly) filteredCount = rows.length;
+    const store = state.installed.find((row) => row.self);
+    const rows = store ? [store, ...matching.filter((row) => !row.self)] : matching;
+    if (search || updatesOnly) filteredCount = matching.length;
     replaceList(tab, find("installed-body"), rows, installedRow);
     const empty = find("installed-empty");
-    empty.hidden = Boolean(rows.length);
+    empty.hidden = Boolean(matching.length);
     find("installed").querySelector("table").hidden = !rows.length;
-    if (!rows.length) {
+    if (!matching.length) {
       if (search || updatesOnly) {
         renderEmpty(empty, search ? "search_empty" : "updates_empty", clearFilters, "clear_filters");
       } else {

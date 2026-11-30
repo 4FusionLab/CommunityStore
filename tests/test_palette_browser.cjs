@@ -213,6 +213,29 @@ test("palette actions, keyboard focus and localization", async (suite) => {
     }
   });
 
+  await suite.test("the Store stays first and separate when filtering installed add-ins", async (test) => {
+    const {page} = await openPalette(browser, {language: "en"});
+    test.after(() => page.close());
+    await page.evaluate(() => {
+      Object.assign(window.fixture.model.installed[2], {self: true, name: "Community Store"});
+      window.fixture.publish();
+    });
+    const rows = page.locator("#installed-body tr");
+    assert.deepEqual(await rows.evaluateAll(items => items.map(item => item.dataset.row)),
+      ["app-store", "panel", "linked"]);
+    for (const width of [900, 400]) {
+      await page.setViewportSize({width, height: 680});
+      const divider = width > 570 ? rows.first().locator("td").first() : rows.first();
+      assert.equal(await divider.evaluate(el => getComputedStyle(el).borderBottomWidth), "3px");
+    }
+    await page.locator("#updates-only").check();
+    assert.deepEqual(await rows.evaluateAll(items => items.map(item => item.dataset.row)), ["app-store", "panel"]);
+    await page.locator("#search").fill("No matching plugin");
+    assert.equal(await rows.count(), 1);
+    assert.equal(await rows.first().getAttribute("data-row"), "app-store");
+    assert(await page.locator("#installed-empty").isVisible());
+  });
+
   await suite.test("a hung state read is retried and its late response is ignored", async (test) => {
     const {page, errors} = await openPalette(browser, {language: "en", hangFirstState: true});
     test.after(() => page.close());

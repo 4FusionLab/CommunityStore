@@ -251,11 +251,15 @@ class StoreIntegrationTests(unittest.TestCase):
                          ["4FusionLab", "CustomSource"])
 
     def test_expanded_directory_survives_offline_restart(self):
-        owners = tuple(f"Owner{i}" for i in range(48))
+        owners = tuple(f"Owner{i}" for i in range(2501))
+        self.pages_index.return_value = dict.fromkeys(owners, [])
         self.fetch_trusted.return_value = owners
         self.start()
         self.drain()
         self.assertEqual(self.send("state")["settings"]["trustedOwners"], list(owners))
+        cached = json.loads((self.data / trusted_stores.FILENAME).read_text())
+        self.assertEqual(cached["owners"], list(owners[:32]))
+        self.assertEqual(cached["additionalOwners"], list(owners[32:]))
         self.runtime.stop(None)
         self.fetch_trusted.side_effect = OSError("offline")
         state = self.start()

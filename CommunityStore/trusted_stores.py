@@ -5,11 +5,11 @@ from urllib.request import Request, urlopen
 from .core import ORG
 
 
+# Clients through v1.2.0 read only the first group and reject groups over 32.
+LEGACY_GROUP_SIZE = 32
 FALLBACK_OWNERS = ("4FusionLab",)
 FILENAME = "trusted-stores.json"
 URL = "https://raw.githubusercontent.com/4FusionLab/CommunityStore/refs/heads/main/" + FILENAME
-MAX_BYTES = 16 * 1024
-MAX_OWNERS = 32
 
 
 def merge_owners(*groups):
@@ -26,9 +26,9 @@ def parse(data):
             or data["schemaVersion"] != 1):
         raise ValueError("Invalid trusted sources schema")
     groups = (data.get("owners"), data.get("additionalOwners", []))
-    for owners in groups:
-        if (not isinstance(owners, list) or len(owners) > MAX_OWNERS
-                or any(not isinstance(owner, str) or not ORG.fullmatch(owner) for owner in owners)):
+    for group in groups:
+        if not isinstance(group, list) or any(
+                not isinstance(owner, str) or not ORG.fullmatch(owner) for owner in group):
             raise ValueError("Invalid trusted GitHub owners")
     return tuple(merge_owners(*groups))
 
@@ -39,7 +39,4 @@ def fetch():
     with urlopen(request, timeout=5) as response:
         if response.geturl() != URL:
             raise ValueError("Unexpected trusted sources URL")
-        body = response.read(MAX_BYTES + 1)
-    if len(body) > MAX_BYTES:
-        raise ValueError("Trusted sources file too large")
-    return parse(json.loads(body))
+        return parse(json.load(response))

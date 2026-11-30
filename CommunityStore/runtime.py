@@ -870,8 +870,8 @@ class Store:
         if owners != self.cached_trusted_owners:
             try:
                 self.write_data(trusted_stores.FILENAME, {
-                    "schemaVersion": 1, "owners": owners[:trusted_stores.MAX_OWNERS],
-                    "additionalOwners": owners[trusted_stores.MAX_OWNERS:],
+                    "schemaVersion": 1, "owners": owners[:trusted_stores.LEGACY_GROUP_SIZE],
+                    "additionalOwners": owners[trusted_stores.LEGACY_GROUP_SIZE:],
                 })
             except OSError as error:
                 diagnostics.failure("catalog.trusted_sources_cache_failed", error)

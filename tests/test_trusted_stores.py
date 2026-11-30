@@ -27,16 +27,28 @@ class TrustedStoresTests(unittest.TestCase):
         for data in (
             {"schemaVersion": 1, "owners": [], "additionalOwners": None},
             {"schemaVersion": 1, "owners": [], "additionalOwners": ["invalid/login"]},
-            {"schemaVersion": 1, "owners": [], "additionalOwners": ["owner"] * (trusted_stores.MAX_OWNERS + 1)},
             None, {"schemaVersion": True, "owners": []}, {"schemaVersion": 2, "owners": []},
             {"schemaVersion": 1, "owners": "Example"}, {"schemaVersion": 1, "owners": ["Example", 7]},
             {"schemaVersion": 1, "owners": ["Example", "https://github.com/Other"]},
-            {"schemaVersion": 1, "owners": ["Example"] * (trusted_stores.MAX_OWNERS + 1)},
+            {"schemaVersion": 1, "owners": [], "additionalOwners": "Example"},
+            {"schemaVersion": 1, "owners": [], "additionalOwners": [None]},
         ):
             with self.subTest(data=data), self.assertRaises(ValueError):
                 trusted_stores.parse(data)
 
-    def test_fetch_uses_public_raw_endpoint_and_bounds_input(self):
+    def test_full_directory_and_flat_offline_cache_round_trip(self):
+        owners = [f"publisher-{index:05}" for index in range(2500)]
+        directory = {"schemaVersion": 1, "owners": owners[:32],
+                     "additionalOwners": ["PUBLISHER-00000", *owners[32:]]}
+        payload = json.dumps(directory).encode()
+        response = io.BytesIO(payload)
+        response.geturl = lambda: trusted_stores.URL
+        with patch.object(trusted_stores, "urlopen", return_value=response):
+            fetched = trusted_stores.fetch()
+        self.assertEqual(fetched, tuple(owners))
+        self.assertEqual(trusted_stores.parse({"schemaVersion": 1, "owners": list(fetched)}), fetched)
+
+    def test_fetch_uses_public_raw_endpoint_and_validates_response(self):
         data = b'{"schemaVersion":1,"owners":["NewOwner"]}'
 
         def response(body, url=trusted_stores.URL):
@@ -51,7 +63,7 @@ class TrustedStoresTests(unittest.TestCase):
             self.assertIsNone(request.get_header("Authorization"))
         for invalid in (
             response(data, "https://example.com/trusted-stores.json"),
-            response(b" " * trusted_stores.MAX_BYTES + data),
+            response(b"invalid JSON"),
         ):
             with patch.object(trusted_stores, "urlopen", return_value=invalid), self.assertRaises(ValueError):
                 trusted_stores.fetch()

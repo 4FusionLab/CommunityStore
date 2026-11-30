@@ -56,7 +56,14 @@ def translate(value, language):
     # different Python package from a staged runtime.
     render = getattr(value, "for_language", None)
     if render:
-        return render(language)
+        if isinstance(value, Message):
+            return render(language)
+        # The registered loader may only have catalogs for older languages.
+        # Render its message key and arguments with the active runtime's files.
+        key = getattr(value, "key", None)
+        if key in catalog(language) and isinstance(getattr(value, "values", None), dict):
+            return Message.for_language(value, language)
+        return str(value)
     if isinstance(value, list):
         return [translate(item, language) for item in value]
     if isinstance(value, dict):

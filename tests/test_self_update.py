@@ -220,6 +220,28 @@ CommunityStore.stop(context)
         (self.directory / state["active"] / "runtime.py").unlink()
         self.assertEqual(self.started()[0], "1.1.0")
 
+    def test_rollback_notice_from_two_language_loader_keeps_newer_active_runtime(self):
+        # Model the v1.2.0 loader contract: its Message owns its localization
+        # module, with only the en/ru catalogs next to the registered entry.
+        for catalog in (self.root / "locales").glob("*.json"):
+            if catalog.stem not in ("en", "ru"):
+                catalog.unlink()
+        with (self.root / "localization.py").open("a", encoding="utf-8") as base_localization:
+            base_localization.write('\nLANGUAGES = ("en", "ru")\n')
+        localized_runtime = """
+from .localization import translate
+original_run = run
+def run(context, root, version, notice, disabled):
+    original_run(context, root, version, translate(notice, "zh-Hans"), disabled)
+"""
+        self.stage("1.3.0", failure=localized_runtime)
+        self.assertEqual(self.started()[0], "1.3.0")
+        self.stage("1.3.1", current="1.3.0", failure='\ndef run(*args): raise RuntimeError()\n')
+        version, notice, _, _ = self.started()
+        self.assertEqual(version, "1.3.0")
+        self.assertEqual(notice, translate(bootstrap.Message("bootstrap.rollback", version="1.3.1"), "zh-Hans"))
+        self.assertEqual(bootstrap.read_state(self.directory)["rejected"], ["1.3.1"])
+
     def test_process_exit_during_first_start_is_recovered(self):
         self.stage("1.1.0", failure="\nimport os\nos._exit(23)\n")
         self.assertEqual(self.run_entry(STARTUP).returncode, 23)

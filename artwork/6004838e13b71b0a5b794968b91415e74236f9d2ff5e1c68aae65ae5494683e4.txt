@@ -1,0 +1,74 @@
+# Fusion Voronoi
+
+Autodesk Fusion add-in that creates editable, native Voronoi lines or fitted splines in a sketch.
+
+## Install
+
+Download [`Voronoi.zip`](https://github.com/zommarin/fusion-plugin-voronoi/releases/latest/download/Voronoi.zip)
+from the latest release. Extract its top-level `Voronoi` directory into Fusion's add-ins
+directory, then load the add-in from **Utilities > Add-Ins > Scripts and Add-Ins**. Select
+**Voronoi** on the Add-Ins tab and click **Run**. The **Voronoi Pattern** command then appears in
+the Solid workspace's Create panel.
+
+On macOS, `just deploy` installs directly to:
+
+```text
+~/Library/Application Support/Autodesk/Autodesk Fusion 360/API/AddIns/Voronoi
+```
+
+Set `FUSION_ADDINS_DIR` to override the parent add-ins directory:
+
+```sh
+FUSION_ADDINS_DIR=/path/to/API/AddIns just deploy
+```
+
+`just deploy` replaces the destination's contents. Fusion supplies the `adsk` module; the
+deployed add-in otherwise uses only Fusion's Python runtime and Python standard library.
+
+## Usage
+
+Run **Voronoi Pattern** from the Solid Create panel and configure:
+
+- **Target Sketch**: optional existing sketch; unset by default. When unset, the command creates
+  a sketch on the selected construction plane.
+- **Construction Plane**: `XY` (default), `XZ`, or `YZ`. Used only when no target sketch is set.
+- **Width**: pattern width, default `150 mm`.
+- **Height**: pattern height, default `100 mm`.
+- **Cell Count**: number of cells, default `50`, range `2` through `500`.
+- **Gap**: spacing between adjacent cells, default `1 mm`, minimum `0`.
+- **Padding**: inset from the pattern boundary, default `0 mm`, minimum `0`.
+- **Relaxation Iterations**: Lloyd relaxation passes, default `20`, range `0` through `500`.
+- **Style**: `Curved` (default) creates closed fitted splines; `Straight` creates closed line loops.
+- **Random Seed**: visible editable integer, randomly initialized for each command. Reusing the
+  same seed and settings reproduces the same pattern.
+
+Generation is quadratic in cell count and repeats for each relaxation pass. To bound time spent
+blocking Fusion's UI, settings must satisfy
+`cell count ^ 2 * max(relaxation iterations, 1) <= 5,000,000` in addition to the individual
+limits. For example, `500` cells supports at most `20` relaxation iterations, while `100` cells
+supports `500`.
+
+This version supports rectangular patterns only. Existing sketch profiles, planar faces, symbol
+styles, the browser editor/preview, and SVG generation or import are out of scope.
+
+## Development
+
+Allow the Nix/direnv environment once, then install Python dependencies:
+
+```sh
+direnv allow
+just dev
+```
+
+Run Ruff, ty, and pytest with `just check`. Run `just` to list all commands. The development
+`adsk` dependency supports imports, editor completion, type checking, and tests; it is not
+bundled with the add-in.
+
+Build the downloadable distribution locally with `just package`. This creates
+`dist/Voronoi.zip`.
+
+## Attribution
+
+Core behavior derives from Hans Kellner's MIT-licensed
+[Fusion360Voronoi](https://github.com/hanskellner/Fusion360Voronoi). Its exact MIT notice ships
+with the add-in in [`UPSTREAM_LICENSE.md`](src/voronoi_addin/UPSTREAM_LICENSE.md).

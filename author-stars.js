@@ -30,6 +30,22 @@ const catalogAuthorStars = {
   "edjohnson100": 6,
   "cad-lifeboat": 6,
   "zcohen-nerd": 17,
-  "mrmees": 0
+  "mrmees": 0,
+  "AHoop91": 0,
+  "Chr215": 0,
+  "DavidTruyens": 0,
+  "RonnyM82": 1,
+  "Saint-Francis-Robotics-Team2367": 1,
+  "ankycheng": 0,
+  "arashsajjadi": 0,
+  "bkgravely": 0,
+  "blademonkey": 12,
+  "jkkicks": 18,
+  "loic-daigle": 1,
+  "reerooryu": 2,
+  "tapnair": 216,
+  "unlucio": 2,
+  "zommarin": 0,
+  "zyeborm": 0
 };
-const catalogAddinCount = 59;
+const catalogAddinCount = 77;

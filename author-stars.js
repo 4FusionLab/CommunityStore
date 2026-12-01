@@ -1,5 +1,5 @@
 const catalogAuthorStars = {
-  "4FusionLab": 29,
+  "4FusionLab": 30,
   "fusion2van": 67,
   "Artem-Viveritsa": 0,
   "dwragon": 6,
@@ -28,7 +28,7 @@ const catalogAuthorStars = {
   "inspace9018": 8,
   "makepartsnow": 0,
   "edjohnson100": 6,
-  "cad-lifeboat": 6,
+  "cad-lifeboat": 7,
   "zcohen-nerd": 17,
   "mrmees": 0,
   "AHoop91": 0,
@@ -43,7 +43,7 @@ const catalogAuthorStars = {
   "jkkicks": 18,
   "loic-daigle": 1,
   "reerooryu": 2,
-  "tapnair": 216,
+  "tapnair": 217,
   "unlucio": 2,
   "zommarin": 0,
   "zyeborm": 0

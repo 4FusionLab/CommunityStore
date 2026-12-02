@@ -322,11 +322,23 @@ def public_repositories(owner, *, page=1, advance=None):
             advance(page)
 
 
-def release_description(body):
-    for line in body.splitlines():
-        line = line.strip().lstrip("-* ").strip()
-        if line and not line.startswith(("#", "<", "![", "[", "|", "```")):
-            return line[:1600]
+# Fusion manifests commonly use Windows language IDs for their translations.
+MANIFEST_LANGUAGES = {"en": "1033", "ru": "1049", "fr": "1036", "de": "1031",
+                      "pt-BR": "1046", "zh-Hans": "2052"}
+
+
+def product_description(source, identity, language="en"):
+    about = source.get("description")
+    if isinstance(about, str) and about.strip():
+        return about.strip()
+    descriptions = identity.get("manifestDescriptions")
+    if not isinstance(descriptions, dict):
+        return ""
+    for key in (language.casefold(), MANIFEST_LANGUAGES.get(language), language.split("-")[0],
+                "", "en", "1033", *descriptions):
+        value = descriptions.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
     return ""
 
 
@@ -352,8 +364,15 @@ def authenticated_profile(session):
 
 def manifest_identity(info, name):
     author = info.get("author")
+    descriptions = info.get("description")
+    if isinstance(descriptions, str):
+        descriptions = {"": descriptions}
+    if not isinstance(descriptions, dict):
+        descriptions = {}
     return {"id": str(info.get("id", "")), "addinName": name,
-            "author": author.strip()[:160] if isinstance(author, str) else ""}
+            "author": author.strip()[:160] if isinstance(author, str) else "",
+            "manifestDescriptions": {key.casefold(): value.strip()[:1600] for key, value in descriptions.items()
+                                     if isinstance(key, str) and isinstance(value, str) and value.strip()}}
 
 
 def release_identity(source, tag):
@@ -586,11 +605,11 @@ def latest(source, previous=None, *, with_history=False, refresh_history=True, i
 
 def describe_release(source, selected, previous, inspect_package=True):
     tag, assets = selected["tag"], selected["assets"]
-    description = source.get("description", "")
     declared_addin = bool(ADDIN_TOPICS.intersection(source.get("topics", [])))
     cached_identity = previous.get("identity", {})
-    if (previous.get("tag") == tag and previous.get("identityChecked")
-            and (not cached_identity or "author" in cached_identity)):
+    needs_manifest = not product_description(source, {}) and "manifestDescriptions" not in cached_identity
+    needs_metadata = cached_identity and ("author" not in cached_identity or needs_manifest)
+    if previous.get("tag") == tag and previous.get("identityChecked") and not needs_metadata:
         identity = cached_identity
     else:
         identity = release_identity(source, tag)
@@ -598,7 +617,7 @@ def describe_release(source, selected, previous, inspect_package=True):
             identity = packaged_identity(source, tag, assets)
     return {
         **selected, "identity": identity, "identityChecked": True, "isAddin": bool(identity or declared_addin),
-        "description": description or release_description(selected["notes"]),
+        "description": product_description(source, identity),
         "stars": int(source.get("stars", 0)),
     }
 

@@ -340,6 +340,30 @@ class ReleasePackageTests(unittest.TestCase):
         self.assertEqual(result["description"], "GitHub metadata")
         self.assertTrue(result["isAddin"])
 
+    def test_product_description_uses_about_then_localized_or_plain_manifest(self):
+        manifest = {"": "Default", "1049": "Описание", "pt-BR": "Português", "de": None}
+        identity = releases.manifest_identity({"description": manifest}, "Example")
+        for about, language, expected in ((" About ", "ru", "About"), (" ", "ru", "Описание"),
+                                          ("", "pt-BR", "Português"), ("", "de", "Default")):
+            with self.subTest(language=language, about=about):
+                self.assertEqual(releases.product_description({"description": about}, identity, language), expected)
+        for value, expected in (("Plain text", "Plain text"), ({"ja": "日本語"}, "日本語"),
+                                ([], ""), (True, ""), ({"": None}, "")):
+            identity = releases.manifest_identity({"description": value}, "Example")
+            self.assertEqual(releases.product_description({}, identity), expected)
+
+    def test_old_identity_refreshes_once_and_notes_never_become_product_descriptions(self):
+        selected = {"tag": "v1.0.0", "assets": [], "notes": "Changes since v0.9.0:"}
+        old = {**selected, "identityChecked": True, "identity": {"author": "Author"},
+               "description": selected["notes"]}
+        identity = releases.manifest_identity({"author": "Author"}, "Example")
+        with patch.object(releases, "release_identity", return_value=identity) as lookup:
+            refreshed = releases.describe_release(self.source, selected, old)
+            again = releases.describe_release(self.source, selected, refreshed)
+        lookup.assert_called_once()
+        self.assertEqual(again["description"], "")
+        self.assertEqual(again["notes"], selected["notes"])
+
     def test_tagged_manifest_author_is_discovered_when_an_older_cache_has_no_author(self):
         repo = self.source["repo"]
         tag = "v1.2.0"

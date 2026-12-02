@@ -608,7 +608,7 @@ function marketRow(row) {
   control.type = "button";
   detailButton(control, "catalog", row.repo, row.name);
   const fallback = node("span", "card-initials", Array.from(row.name).slice(0, 2).join("").toLocaleUpperCase());
-  const art = imageSlot("market-art", fallback, artworkFor(row, "card"), ["shot0", "icon"]);
+  const art = imageSlot("market-art", fallback, artworkFor(row, "card"), ["icon", "shot0"]);
   const title = node("span", "card-title");
   title.append(node("strong", "", row.name));
   const meta = node("span", "card-meta");

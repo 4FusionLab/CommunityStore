@@ -226,16 +226,21 @@ function imageSlot(className, placeholder, record, fields, localImage = "") {
     image.hidden = false;
     fallback.hidden = true;
   });
+  const failed = new Set();
   image.addEventListener("error", () => {
-    image.hidden = true;
-    fallback.hidden = false;
+    failed.add(image.getAttribute("src"));
+    paint(record?.data || {});
   });
   slot.append(fallback, image);
   let initialPaint = true;
   const paint = (data) => {
-    const field = fields.find((name) => data[name]);
-    const url = (field && data[field]) || localImage;
-    if (url && image.getAttribute("src") !== url) {
+    const field = fields.find((name) => data[name] && !failed.has(data[name]));
+    const url = (field && data[field]) || (!failed.has(localImage) && localImage);
+    if (!url) {
+      image.removeAttribute("src");
+      image.hidden = true;
+      fallback.hidden = false;
+    } else if (image.getAttribute("src") !== url) {
       slot.classList.toggle("icon-art", field === "icon" || !field);
       slot.classList.toggle("store-mark", !field && Boolean(localImage));
       image.classList.toggle("artwork-arrival", !initialPaint);

@@ -4,9 +4,7 @@
   Изменяй параметры, формулы и варианты Autodesk Fusion, сохраняя модель перед глазами.
 </p>
 
-<p align="center">
-  <img src="assets/paramood-banner.svg" alt="Paramood — Хранитель меры" width="100%">
-</p>
+<p align="center"><img src="assets/paramood-icon.png" alt="Paramood — Мудрец с регуляторами параметров" width="160"></p>
 
 <p align="center">
   <a href="README.md">English</a> ·

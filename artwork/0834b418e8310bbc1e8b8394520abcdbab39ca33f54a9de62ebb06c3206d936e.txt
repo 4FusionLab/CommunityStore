@@ -4,9 +4,7 @@
   Edit Autodesk Fusion parameters, formulas, and model variants while keeping your design visible.
 </p>
 
-<p align="center">
-  <img src="assets/paramood-banner.svg" alt="Paramood — Keeper of Measure" width="100%">
-</p>
+<p align="center"><img src="assets/paramood-icon.png" alt="Paramood — Sage with parameter sliders" width="160"></p>
 
 <p align="center">
   <a href="README.ru.md">Русский</a> ·

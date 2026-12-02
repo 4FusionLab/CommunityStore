@@ -10,7 +10,7 @@ const catalogAuthorStars = {
   "ACDC4Robot": 126,
   "906grown": 0,
   "barisegemenbas": 0,
-  "ContinenteCNC": 8,
+  "ContinenteCNC": 9,
   "fatofthelan": 0,
   "imdbere": 1,
   "jtcressy": 0,

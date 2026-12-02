@@ -1,4 +1,5 @@
 <h1 align="center">Mesora for Autodesk Fusion</h1>
+<p align="center"><img src="assets/mesora-icon.png" alt="Mesora — Calipers measuring a cylinder" width="160"></p>
 <p align="center"><strong>Informational dimensions, in the model.</strong><br>Measure geometry, save your measurement definitions, and control each dimension's visibility.</p>
 
 <p align="center"><a href="https://github.com/4FusionLab/Mesora/releases"><strong>Download</strong></a> · <a href="README.ru.md">Русский</a> · <a href="https://github.com/4FusionLab/Mesora/issues">Report a problem</a></p>

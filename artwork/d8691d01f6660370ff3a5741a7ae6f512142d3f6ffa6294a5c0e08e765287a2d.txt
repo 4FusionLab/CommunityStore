@@ -1,4 +1,5 @@
 <h1 align="center">Mesora для Autodesk Fusion</h1>
+<p align="center"><img src="assets/mesora-icon.png" alt="Mesora — Штангенциркуль измеряет цилиндр" width="160"></p>
 <p align="center"><strong>Информационные размеры прямо в модели.</strong><br>Измеряйте геометрию, сохраняйте определения измерений и управляйте видимостью каждого размера.</p>
 
 <p align="center"><a href="https://github.com/4FusionLab/Mesora/releases"><strong>Скачать</strong></a> · <a href="README.md">English</a> · <a href="https://github.com/4FusionLab/Mesora/issues">Сообщить о проблеме</a></p>

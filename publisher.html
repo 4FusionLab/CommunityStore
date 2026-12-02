@@ -268,8 +268,9 @@
                 <tr>
                     <td>Description</td>
                     <td>
-                        GitHub repository description, falling back to the first
-                        usable line of the selected release body. The card shows
+                        GitHub repository About text, followed by the selected
+                        add-in manifest’s description when About is empty. The
+                        card shows
                         a short excerpt without Markdown formatting.
                     </td>
                 </tr>
@@ -340,9 +341,10 @@
             Russian, or the system display language. Unsupported system
             languages fall back to English. This setting controls the Store
             interface and README selection. Localize your own Fusion commands
-            and controls separately. Keep the manifest's localized descriptions
-            for Fusion and write GitHub descriptions and release notes in the
-            languages you want readers to see. The Store displays those GitHub
+            and controls separately. The Store selects a matching translation
+            from the manifest when available, then falls back to its default
+            description or another supplied language. The Store displays those
+            GitHub
             fields as supplied, regardless of the display language.
         </p>
         <p>

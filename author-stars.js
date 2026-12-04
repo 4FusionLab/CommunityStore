@@ -48,4 +48,4 @@ const catalogAuthorStars = {
   "zommarin": 0,
   "zyeborm": 0
 };
-const catalogAddinCount = 78;
+const catalogAddinCount = 79;

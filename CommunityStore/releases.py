@@ -39,7 +39,7 @@ GITHUB_JSON = "application/vnd.github+json"
 METADATA_PATH = re.compile(
     r"/users/[A-Za-z0-9-]+/repos"
     r"|/(?:repos/[A-Za-z0-9-]+/[A-Za-z0-9_.-]+|repositories/[0-9]+)"
-    r"/(?:releases(?:/latest)?|git/(?:trees|blobs)/[^/]+)"
+    r"/(?:releases(?:/latest|/[0-9]+/assets)?|git/(?:trees|blobs)/[^/]+)"
 )
 _api_lock = Lock()
 _retry_at = 0
@@ -495,12 +495,25 @@ def available(release, *, stable_only=True):
             and (not stable_only or not release.get("prerelease")) and any(asset["compatible"] for asset in release.get("assets", [])))
 
 
+def _open_release_page(url):
+    # Retry only temporary upstream failures. RateLimited is handled by the
+    # shared quota gate and must never be treated as a short transient error.
+    for attempt in range(3):
+        try:
+            return request(url, GITHUB_JSON)
+        except HTTPError as error:
+            if error.code not in (502, 503, 504) or attempt == 2:
+                raise
+            error.close()
+            time.sleep(2 ** attempt)
+
+
 def release_pages(path, *, missing_ok=False):
     page = 1
     while True:
         url = f"https://api.github.com/{path}?per_page=100&page={page}"
         try:
-            with request(url, GITHUB_JSON) as response:
+            with _open_release_page(url) as response:
                 data = json.loads(response.read(32 * 1024**2))
                 next_page = 'rel="next"' in response.headers.get("Link", "")
         except HTTPError as error:

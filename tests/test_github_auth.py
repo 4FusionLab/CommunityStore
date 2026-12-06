@@ -133,10 +133,44 @@ class CatalogSessionTests(unittest.TestCase):
             signed.assert_called_once()
             anonymous.assert_called_once()
 
+    def test_release_asset_lists_use_authenticated_session_across_pages(self):
+        def read_page(query):
+            self.assertEqual(query.get_header("Authorization"), "Bearer " + self.bearer)
+            url = query.full_url
+            if "/releases?" in url:
+                response = io.BytesIO(b'[{"id":42,"tag_name":"v1.0.0","published_at":"2026-01-01","assets":null}]')
+                response.headers = {}
+                return response
+            if url.endswith("page=1"):
+                response = io.BytesIO(b'[{"id":1,"name":"Example.zip","download_count":7}]')
+                response.headers = {"Link": '<page2>; rel="next"'}
+                return response
+            response = io.BytesIO(b'[{"id":2,"name":"Example.zip.sha256","download_count":5}]')
+            response.headers = {}
+            return response
+
+        with (patch.object(releases, "_retry_at", 0),
+              patch.object(releases, "urlopen", side_effect=AssertionError("anonymous request")),
+              patch.object(releases, "_open_metadata", side_effect=read_page) as signed,
+              releases.use_session(self.session)):
+            result, = releases.history("Owner/Example", index_downloads=True)
+            releases.request("https://api.github.com/repositories/123/releases/42/assets",
+                             releases.GITHUB_JSON)
+        self.assertEqual(result["download_count"], 12)
+        self.assertEqual([item["id"] for item in result["attachments"]], [1, 2])
+        self.assertEqual([call.args[0].full_url for call in signed.call_args_list], [
+            "https://api.github.com/repos/Owner/Example/releases?per_page=100&page=1",
+            "https://api.github.com/repos/Owner/Example/releases/42/assets?per_page=100&page=1",
+            "https://api.github.com/repos/Owner/Example/releases/42/assets?per_page=100&page=2",
+            "https://api.github.com/repositories/123/releases/42/assets",
+        ])
+
     def test_asset_and_image_requests_are_anonymous_even_during_catalog_work(self):
         urls = [
             ("https://github.com/Owner/Example/releases/download/v1.0/Example.zip", "application/octet-stream"),
             ("https://api.github.com/repos/Owner/Example/releases/assets/123", "application/octet-stream"),
+            ("https://api.github.com/repos/Owner/Example/releases/assets/123", releases.GITHUB_JSON),
+            ("https://api.github.com/repos/Owner/Example/releases/42/assets", "application/octet-stream"),
             ("https://raw.githubusercontent.com/Owner/Example/main/example.png", releases.GITHUB_JSON),
         ]
         with (patch.object(releases, "_retry_at", 0),

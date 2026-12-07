@@ -20,19 +20,54 @@ ROOT = Path(__file__).resolve().parents[1]
 
 README_LANGUAGES = ("en", "ru", "fr", "de", "pt-BR", "zh-Hans")
 TARGETS = (("windows", "x64"), ("mac", "arm64"), ("mac", "x64"))
+MAX_QUOTA_WAIT = 65 * 60
 
 
-def build_catalog(owners):
+def build_catalog(owners, session=None):
+    remaining_wait = MAX_QUOTA_WAIT
+
+    def fetch(operation, *args, **kwargs):
+        nonlocal remaining_wait
+        while True:
+            try:
+                return operation(*args, **kwargs)
+            except releases.SessionEnded:
+                raise
+            except releases.RateLimited:
+                reset = max(releases.retry_at(session), releases.retry_at())
+                now = time.time()
+                delay = max(1, reset - now + 1)
+                if not reset or delay > remaining_wait:
+                    raise
+                remaining_wait -= delay
+                print(f"GitHub API quota exhausted. Retrying in {delay:.0f} seconds.", flush=True)
+                time.sleep(delay)
+
+    def repositories(owner):
+        found = []
+        page = 1
+
+        def advance(next_page):
+            nonlocal page
+            page = next_page
+
+        def read_pages():
+            for source in releases.public_repositories(owner, page=page, advance=advance):
+                found.append(source)
+
+        fetch(read_pages)
+        return found
+
     catalogs = {target: {owner: [] for owner in owners} for target in TARGETS}
     stars = dict.fromkeys(owners, 0)
     count = 0
     for owner in owners:
-        for source in releases.public_repositories(owner):
+        for source in repositories(owner):
             repo = source["repo"]
-            history = releases.history(repo, index_downloads=True)
+            history = fetch(releases.history, repo, index_downloads=True)
             if not history:
                 continue
-            latest_tag = releases.latest_option(repo)["tag"]
+            latest_tag = fetch(releases.latest_option, repo)["tag"]
             total_downloads = sum(option["download_count"] for option in history)
             descriptions = {}
             listed = False
@@ -47,7 +82,7 @@ def build_catalog(owners):
                     current or options[0])
                 tag = selected["tag"]
                 if tag not in descriptions:
-                    descriptions[tag] = releases.describe_release(source, selected, {})
+                    descriptions[tag] = fetch(releases.describe_release, source, selected, {})
                 entry = descriptions[tag]
                 if entry["isAddin"]:
                     catalogs[platform, arch][owner].append({
@@ -169,7 +204,7 @@ def build(output):
     session = releases.GitHubSession(github_auth.Tokens(token)) if token else None
     with releases.use_session(session):
         directory = json.loads((ROOT / trusted_stores.FILENAME).read_text(encoding="utf-8"))
-        catalogs, count, stars = build_catalog(trusted_stores.parse(directory))
+        catalogs, count, stars = build_catalog(trusted_stores.parse(directory), session)
     output.mkdir(parents=True)
     publish_artwork(catalogs, output / "artwork")
     for (platform, arch), owners in catalogs.items():

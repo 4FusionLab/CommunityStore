@@ -11,6 +11,73 @@ from CommunityStore import pages_catalog
 
 
 class CatalogBuildTests(unittest.TestCase):
+    def test_rate_limit_wait_resumes_at_current_repository(self):
+        from scripts import build_catalog
+
+        session = build_catalog.releases.GitHubSession(None)
+        session.retry_at = 120
+        sources = [{"repo": "org/a"}, {"repo": "org/b"}]
+        with (patch.object(build_catalog.releases, "public_repositories", return_value=sources) as repos,
+              patch.object(build_catalog.releases, "history",
+                           side_effect=[[], build_catalog.releases.RateLimited(), []]) as history,
+              patch.object(build_catalog.time, "time", return_value=100),
+              patch.object(build_catalog.time, "sleep") as sleep):
+            build_catalog.build_catalog(["org"], session)
+        self.assertEqual(repos.call_count, 1)
+        self.assertEqual([call.args[0] for call in history.call_args_list], ["org/a", "org/b", "org/b"])
+        self.assertTrue(all(call.kwargs == {"index_downloads": True} for call in history.call_args_list))
+        sleep.assert_called_once_with(21)
+
+    def test_owner_listing_resumes_on_the_limited_page(self):
+        from scripts import build_catalog
+
+        api = build_catalog.releases
+        first_page = io.BytesIO(b'[{"full_name":"Org/A","name":"A"}]')
+        first_page.headers = {"Link": 'rel="next"'}
+        second_page = io.BytesIO(b'[{"full_name":"Org/B","name":"B"}]')
+        second_page.headers = {}
+        limited = HTTPError("", 403, "Forbidden", {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "130"}, None)
+        session = api.GitHubSession(build_catalog.github_auth.Tokens("test-token"))
+        now = 100
+
+        def wait(delay):
+            nonlocal now
+            now += delay
+
+        with (api.use_session(session),
+              patch.object(api, "_open_metadata", side_effect=[first_page, limited, second_page]) as get,
+              patch.object(api, "history", return_value=[]) as history,
+              patch.object(build_catalog.time, "time", side_effect=lambda: now),
+              patch.object(build_catalog.time, "sleep", side_effect=wait) as sleep):
+            build_catalog.build_catalog(["Org"], session)
+        self.assertEqual([call.args[0].full_url.rsplit("=", 1)[-1] for call in get.call_args_list], ["1", "2", "2"])
+        self.assertEqual([call.args[0] for call in history.call_args_list], ["Org/A", "Org/B"])
+        sleep.assert_called_once_with(31)
+
+    def test_quota_wait_budget_includes_anonymous_rate_limit(self):
+        from scripts import build_catalog
+
+        api = build_catalog.releases
+        session = api.GitHubSession(None)
+        with (patch.object(api, "_retry_at", 2100),
+              patch.object(api, "public_repositories", side_effect=api.RateLimited) as repos,
+              patch.object(build_catalog.time, "time", return_value=100),
+              patch.object(build_catalog.time, "sleep") as sleep):
+            with self.assertRaises(api.RateLimited):
+                build_catalog.build_catalog(["org"], session)
+        self.assertEqual(repos.call_count, 2)
+        sleep.assert_called_once_with(2001)
+
+    def test_ended_session_does_not_wait(self):
+        from scripts import build_catalog
+
+        api = build_catalog.releases
+        with (patch.object(api, "public_repositories", side_effect=api.SessionEnded),
+              patch.object(build_catalog.time, "sleep") as sleep):
+            with self.assertRaises(api.SessionEnded):
+                build_catalog.build_catalog(["org"])
+        sleep.assert_not_called()
+
     def test_build_uses_workflow_token_for_repository_metadata(self):
         from scripts import build_catalog
 

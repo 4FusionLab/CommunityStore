@@ -3,7 +3,7 @@ const catalogAuthorStars = {
   "fusion2van": 68,
   "Artem-Viveritsa": 0,
   "dwragon": 6,
-  "thomasa88": 352,
+  "thomasa88": 353,
   "Botrops1": 32,
   "AndreasOKircher": 6,
   "rambros3d": 8,

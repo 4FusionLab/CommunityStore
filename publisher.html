@@ -33,8 +33,8 @@
             Marketplace page.
         </p>
         <p>
-            This guide covers Community Store 1.0.0.
-            <a href="https://github.com/4FusionLab/CommunityStore/releases/tag/v1.0.0">Download Community Store</a>
+            This guide covers Community Store 1.4.3.
+            <a href="https://github.com/4FusionLab/CommunityStore/releases/latest">Download Community Store</a>
         </p>
         <h2 id="connect-the-github-owner-and-make-the-add-in-discoverable">
             Connect the GitHub owner and make the add-in discoverable
@@ -85,6 +85,15 @@
             even when using a topic so the Store can identify the add-in by ID
             and discover its bundled artwork.
         </p>
+        <p>
+            Starting with Community Store 1.3.0, users can filter by repository topics
+            and manifest author. Users can search both lists and select several values.
+            A match with any selected author and any selected topic qualifies. Topics
+            are sorted by the number of add-ins matching the current sources, search and
+            author filters. Ties are alphabetical. When the author is missing, the
+            filter uses the GitHub owner. Set relevant topics such as
+            <code>woodworking</code> on the repository to help users find your add-in.
+        </p>
         <h2 id="request-inclusion-as-a-trusted-source">
             Request inclusion as a trusted source
         </h2>
@@ -101,18 +110,31 @@
         </p>
         <p>
             Community Store maintainers manage default owners in
-            <a
-                href="https://github.com/4FusionLab/CommunityStore/blob/main/trusted-stores.json"
-                >trusted-stores.json</a
-            >. After approving a request, maintainers add the GitHub login to
-            the <code>additionalOwners</code> array and merge the change into
-            <code>main</code>. Clients through 1.2.0 read the original 32 entries in <code>owners</code>. The next client build reads both lists and caches the combined directory for offline use. This file is outside the add-in release paths, so
-            a change to this file alone updates the directory without publishing
-            a new Store release. Community Store checks for changes at launch,
-            when the palette opens, and during catalog checks. It keeps the last
-            valid list for offline use and preserves manually added sources. A
-            fresh installation uses <code>4FusionLab</code> until it retrieves a
-            valid list.
+            <a href="https://github.com/4FusionLab/CommunityStore/blob/main/trusted-stores.json">trusted-stores.json</a>. After approving a request, maintainers add the GitHub login to the
+            <code>additionalOwners</code> array and merge the change into
+            <code>main</code>. Clients through 1.2.0 read the original 32 entries in
+            <code>owners</code>. Starting with Community Store 1.3.0, the client reads
+            both lists and caches the combined directory for offline use. This file is
+            outside the add-in release paths, so a change to this file alone updates the
+            directory without publishing a new Store release. Community Store checks for
+            changes at launch, when the palette opens, and during catalog checks. It
+            keeps the last valid list for offline use and preserves manually added
+            sources. A fresh installation uses <code>4FusionLab</code> until it
+            retrieves a valid list.
+        </p>
+        <p>
+            Since version 1.2.0, Community Store reads default catalog entries and
+            version history from snapshots built hourly by GitHub Actions. Allow time
+            for the next successful Pages deployment and client refresh after publishing
+            a release. Manually subscribed owners outside the default catalog are
+            checked directly on GitHub.
+        </p>
+        <p>
+            Starting with Community Store 1.3.0, the Pages snapshot also supplies the
+            default catalog’s icons, thumbnails, screenshots and localized README files.
+            The list loads the thumbnail and icon on demand. Opening the detail page
+            loads the selected README and larger images. The same tagged files and
+            artwork priorities below apply to indexed and manually subscribed sources.
         </p>
         <h2 id="package-and-publish-a-release">
             Package and publish a release
@@ -251,9 +273,24 @@
                 <tr>
                     <td>Name, publisher, stars</td>
                     <td>
-                        Marketplace uses the GitHub repository name, owner login
-                        and repository star count. The catalog sorts by stars.
-                        The local detail view uses the name reported by Fusion.
+                        Marketplace uses the GitHub repository name, owner login and
+                        repository star count. The catalog sorts by stars by default.
+                        Starting with 1.4.0, <strong>By popularity</strong> ranks
+                        indexed add-ins by total downloads across all published
+                        releases, including prereleases. The catalog card and detail
+                        header show this total next to the download icon. Every attached
+                        file counts, including checksums and packages for other
+                        platforms. Entries without indexed counts use zero. The local
+                        detail view uses the name reported by Fusion.
+                    </td>
+                </tr>
+                <tr>
+                    <td>Downloads by version</td>
+                    <td>
+                        Starting with 1.4.0, the detail page shows the five most recent
+                        releases below What’s new. Expand a release for file counts or
+                        show the full history. Older indexes use GitHub release data
+                        when available.
                     </td>
                 </tr>
                 <tr>
@@ -268,10 +305,9 @@
                 <tr>
                     <td>Description</td>
                     <td>
-                        GitHub repository About text, followed by the selected
-                        add-in manifest’s description when About is empty. The
-                        card shows
-                        a short excerpt without Markdown formatting.
+                        The GitHub repository’s About text. If About is empty, the
+                        Store uses the selected add-in manifest’s description. The
+                        card shows a short excerpt without Markdown formatting.
                     </td>
                 </tr>
                 <tr>
@@ -323,29 +359,41 @@
             selected for Marketplace, even if a user chooses a different
             installed add-in target.
         </p>
+        <p>
+            Starting with Community Store 1.3.0, the update confirmation includes
+            collapsed release notes for each add-in’s target version, including pinned
+            versions.
+        </p>
         <h2 id="write-the-marketplace-readme">Write the Marketplace README</h2>
         <p>
-            Put UTF-8 <code>README.md</code> and <code>README.ru.md</code> in
-            the repository root <strong>at the release tag</strong>. The Store
-            does not fetch from the default branch when rendering a release.
-            English reads <code>README.md</code> only. Russian tries
-            <code>README.ru.md</code> first, then <code>README.md</code> if the
-            Russian file is missing, zero-length, or otherwise unavailable. A
-            whitespace-only Russian file can suppress the fallback and show the
-            README as unavailable. The limit is 96 KiB per file. Use the exact
-            filename case and include both versions and their images before
-            tagging.
+            Publish a UTF-8 <code>README.md</code> at the repository root
+            <strong>at the release tag</strong>. To provide a translation, place it
+            alongside the original. Community Store 1.3.0 and later support
+            <code>README.ru.md</code>, <code>README.fr.md</code>,
+            <code>README.de.md</code>, <code>README.pt-BR.md</code> and
+            <code>README.zh-Hans.md</code>. The Store tries the selected language first
+            and falls back to <code>README.md</code> if the translation is missing,
+            zero-length or unavailable. A whitespace-only file suppresses fallback. Each
+            file is limited to 96 KiB. Match the filename case and include images at the
+            same tag.
         </p>
         <p>
-            <strong>Settings → Display language</strong> selects English,
-            Russian, or the system display language. Unsupported system
-            languages fall back to English. This setting controls the Store
-            interface and README selection. Localize your own Fusion commands
-            and controls separately. The Store selects a matching translation
-            from the manifest when available, then falls back to its default
-            description or another supplied language. The Store displays those
-            GitHub
-            fields as supplied, regardless of the display language.
+            <strong>Settings → Display language</strong> selects English, Russian,
+            French, German, Brazilian Portuguese, Simplified Chinese, or the system
+            display language. Unsupported system languages fall back to English. This
+            setting controls the Store interface and README selection. Localize your own
+            Fusion commands and controls separately. The Store selects a matching
+            translation from the manifest when available, then falls back to its default
+            description or another supplied language. The Store displays GitHub
+            repository descriptions and release notes as supplied, regardless of the
+            display language.
+        </p>
+        <p>
+            Starting with Community Store 1.3.0, the detail page shows the description
+            below the header, followed by any installation notice and available
+            screenshots before the README. Installed add-ins use the description
+            reported by Fusion when the catalog has none. The header shows matching
+            GitHub owner and author names once.
         </p>
         <p>
             The detail page shows <strong>Read README</strong> and a link to the

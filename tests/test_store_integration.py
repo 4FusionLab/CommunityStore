@@ -200,6 +200,19 @@ class StoreIntegrationTests(unittest.TestCase):
             target(*args)
         self.fail("Worker events and timers did not settle")
 
+    def test_marketplace_never_reuses_old_changelog_as_a_product_description(self):
+        self.start()
+        self.store.discovered["4FusionLab"] = [{"repo": "4FusionLab/ExporTo", "name": "ExporTo"}]
+        release = {"tag": "v1.0.0", "isAddin": True, "identity": {},
+                   "notes": "Changes since v0.9.0:", "description": "Changes since v0.9.0:"}
+        self.store.latest = {"4FusionLab/ExporTo": release}
+        self.assertEqual(self.store.marketplace()[0]["description"], "")
+        release["identity"] = releases.manifest_identity({"description": {"": "Export.", "1049": "Экспорт."}}, "ExporTo")
+        self.store.preferences["language"] = "ru"
+        card = self.store.marketplace()[0]
+        self.assertEqual(card["description"], "Экспорт.")
+        self.assertEqual(card["notes"], release["notes"])
+
     def test_marketplace_sort_persists_across_restart(self):
         self.assertEqual(self.start()["settings"]["marketSort"], "stars-desc")
         self.send("setMarketSort", order="downloads-desc")

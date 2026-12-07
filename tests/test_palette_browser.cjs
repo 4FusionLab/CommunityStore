@@ -36,7 +36,7 @@ async function translations(language) {
 }
 
 async function openPalette(browser, options) {
-  const {language, hangFirstState = false, missingTranslations = [], ...media} = options;
+  const {language, hangFirstState = false, missingTranslations = [], cardArtwork = {}, ...media} = options;
   const files = await fs.readdir(path.join(product, "locales"));
   const words = {};
   for (const file of files.filter((file) => file.endsWith(".json"))) {
@@ -53,7 +53,7 @@ async function openPalette(browser, options) {
     const file = url.pathname === "/" ? "/index.html" : url.pathname;
     return route.fulfill({path: path.join(product, "ui", file)});
   });
-  await page.addInitScript(({language, words, addin, catalog, hangFirstState}) => {
+  await page.addInitScript(({language, words, addin, catalog, hangFirstState, cardArtwork}) => {
     const model = {
       installed: [addin,
         {...addin, key: "linked", folder: "/fixture/Linked", name: "Linked Tool", repo: null, releaseRepo: null, external: true,
@@ -79,7 +79,14 @@ async function openPalette(browser, options) {
       window.fixture.calls.push({action, data});
       model.notice = "";
       if (action === "media") {
-        if (data.kind === "downloads" && window.fixture.downloads) {
+        if (data.kind === "card" && cardArtwork[data.key]) {
+          queueMicrotask(() => {
+            for (const [field, value] of Object.entries(cardArtwork[data.key])) {
+              window.fixture.artwork({ticket: data.ticket, field, value});
+            }
+            window.fixture.artwork({ticket: data.ticket, done: true});
+          });
+        } else if (data.kind === "downloads" && window.fixture.downloads) {
           queueMicrotask(() => window.fixture.artwork({ticket: data.ticket, field: "downloads", value: window.fixture.downloads, done: true}));
         } else if (data.kind !== "detail") queueMicrotask(() => window.fixture.artwork({ticket: data.ticket, done: true}));
         return "";
@@ -134,7 +141,7 @@ async function openPalette(browser, options) {
       }
       return snapshot();
     }};
-  }, {language, words, addin, catalog, hangFirstState});
+  }, {language, words, addin, catalog, hangFirstState, cardArtwork});
   await page.goto(origin);
   await page.locator("body:not([data-loading])").waitFor();
   return {page, words, errors};
@@ -417,6 +424,31 @@ test("palette actions, keyboard focus and localization", async (suite) => {
     await chart.locator("button").click();
     assert.equal(await chart.locator("summary:visible").count(), 5);
     assert(await chart.evaluate(el => el.scrollWidth <= el.clientWidth));
+  });
+
+  await suite.test("Marketplace prefers the logo, falls back to a screenshot and then initials", async (test) => {
+    const logo = "data:image/png;base64," +
+      (await fs.readFile(path.join(product, "ui/assets/open-catalog.png"))).toString("base64");
+    const screenshot = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aJ1sAAAAASUVORK5CYII=";
+    const broken = "data:image/png;base64,YnJva2Vu";
+    const {page} = await openPalette(browser, {language: "en", cardArtwork: {
+      "Example/PanelTool": {shot0: screenshot, icon: logo},
+      "Another/GearTool": {icon: broken, shot0: screenshot},
+      "Supplier/MountTool": {icon: broken, shot0: "data:image/png;base64,YWxzbyBicm9rZW4="},
+    }});
+    test.after(() => page.close());
+    await page.locator('[data-tab="catalog"]').click();
+    for (const [repo, expected] of [["Example/PanelTool", logo], ["Another/GearTool", screenshot]]) {
+      const shown = page.locator(`[data-entry="catalog/${repo}"] .market-art img:visible`);
+      await shown.waitFor();
+      assert.equal(await shown.getAttribute("src"), expected);
+      assert(await shown.evaluate((image) => image.complete && image.naturalWidth > 0));
+    }
+    const empty = page.locator('[data-entry="catalog/Supplier/MountTool"] .market-art');
+    await page.waitForFunction(() => window.fixture.calls.some(({action, data}) =>
+      action === "media" && data.kind === "card" && data.key === "Supplier/MountTool"));
+    await empty.locator("img:not([src])").waitFor({state: "attached"});
+    assert.equal(await empty.locator(".card-initials:visible").innerText(), "MO");
   });
 
   await suite.test("catalog cards align and dispatch quick actions separately from details", async (test) => {

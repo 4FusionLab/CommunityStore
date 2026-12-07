@@ -1104,7 +1104,7 @@ class Store:
             identity = release.get("identity", {})
             entry = {**source, **identity}
             entry["artworkRevision"] = release.get("artworkRevision", "")
-            entry["description"] = release.get("description", "")
+            entry["description"] = releases.product_description(source, identity, self.language)
             entry["totalDownloads"] = release.get("totalDownloads", 0)
             entry["stars"] = release.get("stars", 0)
             entry["tag"] = release["tag"]

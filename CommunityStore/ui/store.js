@@ -607,25 +607,42 @@ function marketRow(row) {
   const control = node("button", "market-card");
   control.type = "button";
   detailButton(control, "catalog", row.repo, row.name);
-  const art = imageSlot("market-art", "image", artworkFor(row, "card"), ["shot0", "icon"]);
-  const copy = node("span", "card-copy");
+  const fallback = node("span", "card-initials", Array.from(row.name).slice(0, 2).join("").toLocaleUpperCase());
+  const art = imageSlot("market-art", fallback, artworkFor(row, "card"), ["icon", "shot0"]);
   const title = node("span", "card-title");
-  title.append(node("strong", "", row.name), stars(row));
-  copy.append(title);
-  const description = summary(row.description);
-  const blurb = description.length > 220 ? description.slice(0, 217).replace(/\s+\S*$/, "") + "…" : description;
-  if (blurb) copy.append(node("span", "card-description", blurb));
-  const status = row.updates.length ? t("update_available") : row.matches.length ? t("installed") : "";
-  const release = row.prerelease ? t("prerelease", {tag: row.tag}) : row.tag;
+  title.append(node("strong", "", row.name));
   const meta = node("span", "card-meta");
-  meta.append(node("span", "", t("addin_publisher", {publisher: row.repo.split("/")[0]})));
-  const author = row.author?.trim();
-  if (author) meta.append(node("span", "", t("addin_author", {author})));
-  meta.append(node("span", "version", release));
-  if (status) meta.append(node("span", row.updates.length ? "available" : "installed-label", status));
-  copy.append(meta);
-  control.append(art, copy, icon("chevron-right"));
-  article.append(control);
+  meta.append(node("span", "credit-label", t("publisher")), node("span", "", row.repo.split("/")[0]),
+    node("span", "credit-label", t("author")), node("span", "", row.author?.trim() || "—"));
+  control.append(art, title, repositoryCounts(row), node("span", "card-description", summary(row.description)), meta);
+
+  const bar = node("div", "card-release");
+  const release = row.prerelease ? t("prerelease", {tag: row.tag}) : row.tag;
+  const version = node("span", "version");
+  version.textContent = release ? t("latest") + " " + release : "—";
+  bar.append(version);
+  let action;
+  if (row.updates.length) {
+    const update = row.updates[0];
+    if (row.updates.length === 1) {
+      version.replaceChildren(document.createTextNode((update.version || "—") + " → "), node("strong", "", update.tag));
+      if (release && update.tag !== row.tag) version.append(node("span", "card-latest", t("latest") + " " + release));
+    }
+    action = button(t("update"), "card-update", () => {
+      const local = state.installed.find(item => item.key === update.key);
+      if (row.updates.length === 1 && local?.direction === "upgrade" && !local.busy) applyVersion(local);
+      else control.click();
+    }, state.pending);
+  } else if (row.matches.length) {
+    bar.append(node("span", "installed-label", "✓ " + t("installed")));
+  } else if (row.available && row.assets.length) {
+    action = button(t("install"), "card-install", () => requestPackage(row), state.pending);
+  }
+  if (action) {
+    action.setAttribute("aria-label", t("action_for_addin", {action: action.textContent, name: row.name}));
+    bar.append(action);
+  }
+  article.append(control, bar);
   return article;
 }
 
@@ -1063,6 +1080,7 @@ function sortMarketRows(rows, order) {
   rows.sort((a, b) => {
     const byName = compareNames(a.name, b.name);
     let difference = byName;
+    if (order === "downloads-desc") difference = (a.totalDownloads || 0) - (b.totalDownloads || 0);
     if (order.startsWith("stars-")) difference = (a.stars || 0) - (b.stars || 0);
     if (order.startsWith("release-")) {
       // GitHub returns UTC ISO timestamps. Undated releases come last in both directions.

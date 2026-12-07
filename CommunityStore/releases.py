@@ -39,7 +39,7 @@ GITHUB_JSON = "application/vnd.github+json"
 METADATA_PATH = re.compile(
     r"/users/[A-Za-z0-9-]+/repos"
     r"|/(?:repos/[A-Za-z0-9-]+/[A-Za-z0-9_.-]+|repositories/[0-9]+)"
-    r"/(?:releases(?:/latest)?|git/(?:trees|blobs)/[^/]+)"
+    r"/(?:releases(?:/latest|/[0-9]+/assets)?|git/(?:trees|blobs)/[^/]+)"
 )
 _api_lock = Lock()
 _retry_at = 0
@@ -322,11 +322,23 @@ def public_repositories(owner, *, page=1, advance=None):
             advance(page)
 
 
-def release_description(body):
-    for line in body.splitlines():
-        line = line.strip().lstrip("-* ").strip()
-        if line and not line.startswith(("#", "<", "![", "[", "|", "```")):
-            return line[:1600]
+# Fusion manifests commonly use Windows language IDs for their translations.
+MANIFEST_LANGUAGES = {"en": "1033", "ru": "1049", "fr": "1036", "de": "1031",
+                      "pt-BR": "1046", "zh-Hans": "2052"}
+
+
+def product_description(source, identity, language="en"):
+    about = source.get("description")
+    if isinstance(about, str) and about.strip():
+        return about.strip()
+    descriptions = identity.get("manifestDescriptions")
+    if not isinstance(descriptions, dict):
+        return ""
+    for key in (language.casefold(), MANIFEST_LANGUAGES.get(language), language.split("-")[0],
+                "", "en", "1033", *descriptions):
+        value = descriptions.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
     return ""
 
 
@@ -352,8 +364,15 @@ def authenticated_profile(session):
 
 def manifest_identity(info, name):
     author = info.get("author")
+    descriptions = info.get("description")
+    if isinstance(descriptions, str):
+        descriptions = {"": descriptions}
+    if not isinstance(descriptions, dict):
+        descriptions = {}
     return {"id": str(info.get("id", "")), "addinName": name,
-            "author": author.strip()[:160] if isinstance(author, str) else ""}
+            "author": author.strip()[:160] if isinstance(author, str) else "",
+            "manifestDescriptions": {key.casefold(): value.strip()[:1600] for key, value in descriptions.items()
+                                     if isinstance(key, str) and isinstance(value, str) and value.strip()}}
 
 
 def release_identity(source, tag):
@@ -449,6 +468,7 @@ def ranked_assets(assets, repo, tag, platform=None, mac_arch=None):
     candidates.sort(key=lambda candidate: (-candidate[0], candidate[1]["name"].casefold()))
     return [{
         **{key: item.get(key) for key in ("name", "browser_download_url", "digest")},
+        **({"download_count": item["download_count"]} if "download_count" in item else {}),
         "compatible": bool(rank and isinstance(item.get("digest"), str)
                            and re.fullmatch(r"sha256:[a-f0-9]{64}", item["digest"])),
     } for rank, item in candidates]
@@ -475,24 +495,82 @@ def available(release, *, stable_only=True):
             and (not stable_only or not release.get("prerelease")) and any(asset["compatible"] for asset in release.get("assets", [])))
 
 
-def history(repo):
-    validate_repo(repo)
-    options = []
+def _open_release_page(url):
+    # Retry only temporary upstream failures. RateLimited is handled by the
+    # shared quota gate and must never be treated as a short transient error.
+    for attempt in range(3):
+        try:
+            return request(url, GITHUB_JSON)
+        except HTTPError as error:
+            if error.code not in (502, 503, 504) or attempt == 2:
+                raise
+            error.close()
+            time.sleep(2 ** attempt)
+
+
+def release_pages(path, *, missing_ok=False):
     page = 1
     while True:
-        url = f"https://api.github.com/repos/{repo}/releases?per_page=100&page={page}"
+        url = f"https://api.github.com/{path}?per_page=100&page={page}"
         try:
-            with request(url, GITHUB_JSON) as response:
+            with _open_release_page(url) as response:
                 data = json.loads(response.read(32 * 1024**2))
                 next_page = 'rel="next"' in response.headers.get("Link", "")
         except HTTPError as error:
-            if page != 1 or error.code != 404:
+            if not missing_ok or page != 1 or error.code != 404:
                 raise
-            return []
-        options.extend(release_option(item, repo) for item in data if not item.get("draft"))
+            return
+        yield from data
         if not next_page:
-            return options
+            return
         page += 1
+
+
+def history(repo, *, index_downloads=False):
+    validate_repo(repo)
+    path = f"repos/{repo}/releases"
+    options = []
+    seen = set()
+    for item in release_pages(path, missing_ok=True):
+        key = item.get("id", item.get("tag_name"))
+        if item.get("draft") or key in seen:
+            continue
+        seen.add(key)
+        if index_downloads:
+            attached = item.get("assets")
+            if attached is None or len(attached) >= 30:
+                attached = release_pages(f"{path}/{item['id']}/assets")
+            assets = {asset["id"]: asset for asset in attached}
+            option = release_option({**item, "assets": assets.values()}, repo)
+            option["attachments"] = [{key: asset[key] for key in ("id", "name", "download_count")}
+                                     for asset in assets.values()]
+            option["download_count"] = sum(asset["download_count"] for asset in assets.values())
+        else:
+            option = release_option(item, repo)
+        options.append(option)
+    return options
+
+
+def download_series(repo, release):
+    """Return release asset counts, using indexed history when it is complete."""
+    history = release.get("history") or []
+    if history and all("attachments" in item and "download_count" in item for item in history):
+        return [{"tag": item["tag"], "date": item["publishedAt"], "prerelease": item["prerelease"],
+                 "files": [[asset["name"], asset["download_count"]] for asset in item["attachments"]]}
+                for item in history]
+    validate_repo(repo)
+    path = f"repos/{repo}/releases"
+    rows = {}
+    for item in release_pages(path, missing_ok=True):
+        if item.get("draft"):
+            continue
+        assets = item["assets"]
+        if len(assets) >= 30:
+            assets = release_pages(f"{path}/{item['id']}/assets")
+        files = {asset["id"]: [asset["name"], asset["download_count"]] for asset in assets}
+        rows[item["id"]] = {"tag": item["tag_name"], "date": item["published_at"],
+                            "prerelease": item["prerelease"], "files": list(files.values())}
+    return list(rows.values())
 
 
 def release_history(repo, latest_tag):
@@ -540,11 +618,11 @@ def latest(source, previous=None, *, with_history=False, refresh_history=True, i
 
 def describe_release(source, selected, previous, inspect_package=True):
     tag, assets = selected["tag"], selected["assets"]
-    description = source.get("description", "")
     declared_addin = bool(ADDIN_TOPICS.intersection(source.get("topics", [])))
     cached_identity = previous.get("identity", {})
-    if (previous.get("tag") == tag and previous.get("identityChecked")
-            and (not cached_identity or "author" in cached_identity)):
+    needs_manifest = not product_description(source, {}) and "manifestDescriptions" not in cached_identity
+    needs_metadata = cached_identity and ("author" not in cached_identity or needs_manifest)
+    if previous.get("tag") == tag and previous.get("identityChecked") and not needs_metadata:
         identity = cached_identity
     else:
         identity = release_identity(source, tag)
@@ -552,7 +630,7 @@ def describe_release(source, selected, previous, inspect_package=True):
             identity = packaged_identity(source, tag, assets)
     return {
         **selected, "identity": identity, "identityChecked": True, "isAddin": bool(identity or declared_addin),
-        "description": description or release_description(selected["notes"]),
+        "description": product_description(source, identity),
         "stars": int(source.get("stars", 0)),
     }
 

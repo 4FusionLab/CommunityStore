@@ -226,16 +226,21 @@ function imageSlot(className, placeholder, record, fields, localImage = "") {
     image.hidden = false;
     fallback.hidden = true;
   });
+  const failed = new Set();
   image.addEventListener("error", () => {
-    image.hidden = true;
-    fallback.hidden = false;
+    failed.add(image.getAttribute("src"));
+    paint(record?.data || {});
   });
   slot.append(fallback, image);
   let initialPaint = true;
   const paint = (data) => {
-    const field = fields.find((name) => data[name]);
-    const url = (field && data[field]) || localImage;
-    if (url && image.getAttribute("src") !== url) {
+    const field = fields.find((name) => data[name] && !failed.has(data[name]));
+    const url = (field && data[field]) || (!failed.has(localImage) && localImage);
+    if (!url) {
+      image.removeAttribute("src");
+      image.hidden = true;
+      fallback.hidden = false;
+    } else if (image.getAttribute("src") !== url) {
       slot.classList.toggle("icon-art", field === "icon" || !field);
       slot.classList.toggle("store-mark", !field && Boolean(localImage));
       image.classList.toggle("artwork-arrival", !initialPaint);
@@ -248,13 +253,21 @@ function imageSlot(className, placeholder, record, fields, localImage = "") {
   return slot;
 }
 
-function stars(row) {
-  const count = node("span", "stars");
-  const formatted = row.stars.toLocaleString(state.language);
-  count.title = t("github_stars");
+function repositoryCount(glyph, label, value) {
+  const count = node("span", "repository-count");
+  const formatted = (value ?? 0).toLocaleString(state.language);
+  count.title = t(label);
+  count.setAttribute("role", "img");
   count.setAttribute("aria-label", count.title + " · " + formatted);
-  count.append(icon("star"), document.createTextNode(formatted));
+  count.append(icon(glyph), document.createTextNode(formatted));
   return count;
+}
+
+function repositoryCounts(row) {
+  const group = node("span", "repository-counts");
+  group.append(repositoryCount("star", "github_stars", row.stars),
+    repositoryCount("download", "release_downloads", row.totalDownloads));
+  return group;
 }
 
 let detail;
@@ -431,6 +444,62 @@ document.getElementById("gallery-dialog").addEventListener("close", (event) => {
     ?.focus({preventScroll: true});
 });
 
+function releaseDownloads(entry) {
+  const section = node("section", "release-downloads");
+  section.dataset.language = state.language;
+  section.dataset.tag = entry.tag;
+  const record = artworkFor(entry, "downloads");
+  watchArtwork(section, record, ({downloads}) => {
+    if (!downloads?.length || section.childElementCount) return;
+    const history = downloads.map(row => ({...row, count: row.files.reduce((sum, [, n]) => sum + n, 0)}))
+      .sort((a, b) => b.date.localeCompare(a.date));
+    const format = new Intl.NumberFormat(state.language);
+    const dates = new Intl.DateTimeFormat(state.language, {day: "numeric", month: "short", year: "numeric"});
+    const maximum = Math.max(1, ...history.map(row => row.count));
+    const heading = node("div", "download-heading");
+    const total = node("span", "download-total");
+    total.append(node("strong", "", format.format(history.reduce((sum, row) => sum + row.count, 0))),
+      node("span", "", t("downloads_all_time")));
+    heading.append(node("h2", "", t("downloads_by_version")), total);
+    section.append(heading);
+    const extra = node("div");
+    for (const [index, row] of history.entries()) {
+      const details = node("details", "download-release");
+      const summary = node("summary");
+      const tag = node("span", "download-tag", row.prerelease ? t("prerelease", {tag: row.tag}) : row.tag);
+      const date = new Date(row.date);
+      if (row.date && Number.isFinite(+date)) tag.append(node("small", "", dates.format(date)));
+      const track = node("span", history.length > 1 ? "download-track" : "");
+      const bar = node("span");
+      bar.style.width = (100 * row.count / maximum) + "%";
+      track.append(bar);
+      details.classList.toggle("current-release", row.tag === entry.tag);
+      summary.append(tag, track, node("span", "download-count", format.format(row.count)));
+      details.append(summary);
+      const files = node("div", "download-files");
+      for (const [name, count] of row.files) {
+        files.append(node("span", "", name), node("span", "download-count", format.format(count)));
+      }
+      if (!row.files.length) files.append(node("span", "", t("downloads_no_files")));
+      details.append(files);
+      (index < 5 ? section : extra).append(details);
+    }
+    if (extra.childElementCount) {
+      extra.hidden = true;
+      const label = t("downloads_all_versions", {count: format.format(history.length)});
+      const toggle = button(label, "download-more", () => {
+        extra.hidden = !extra.hidden;
+        toggle.textContent = extra.hidden ? label : t("downloads_collapse");
+        toggle.setAttribute("aria-expanded", String(!extra.hidden));
+      });
+      toggle.setAttribute("aria-expanded", "false");
+      section.append(extra, toggle);
+    }
+    section.append(node("p", "download-note", t("downloads_note")));
+  });
+  return section;
+}
+
 function renderDetails(local, entry, installations) {
   const fingerprint = JSON.stringify([detail.entry, local, entry, state.language, state.pending,
     installations.map(({key, folder}) => [key, folder]),
@@ -476,7 +545,7 @@ function renderDetails(local, entry, installations) {
   const owner = repository?.split("/")[0];
   byline.append(node("span", "", owner || t("local_details")));
   if (installedVersion || releaseVersion) byline.append(node("span", "version", installedVersion || releaseVersion));
-  if (entry) byline.append(stars(entry));
+  if (entry) byline.append(repositoryCounts(entry));
   const author = local?.author?.trim() || entry?.author?.trim();
   if (author && author.toLowerCase() !== owner?.toLowerCase()) {
     byline.append(node("span", "detail-author", t("addin_author", {author})));
@@ -529,9 +598,15 @@ function renderDetails(local, entry, installations) {
   if (entry && !entry.available && !entry.matches.length) {
     disclosure.push(node("p", "install-disclosure", t("compatibility_unavailable")));
   }
+  let chart = sameEntry && target.querySelector(".release-downloads");
+  if (entry && (!chart || chart.dataset.language !== state.language || chart.dataset.tag !== entry.tag)) {
+    chart = releaseDownloads(entry);
+  }
   target.replaceChildren(header, ...description, ...disclosure, gallery);
   const readme = record && detailDocumentation(target, record, root, Boolean(previousReadme?.open));
-  target.append(facts, notes, links);
+  target.append(facts, notes);
+  if (chart) target.append(chart);
+  target.append(links);
   if (record) detailMedia(record, hero, row, gallery);
   if (focusKey) focusDetailControl(focusKey);
   else if (focusSelector) {

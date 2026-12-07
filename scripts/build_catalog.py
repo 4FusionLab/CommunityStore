@@ -20,44 +20,66 @@ ROOT = Path(__file__).resolve().parents[1]
 
 README_LANGUAGES = ("en", "ru", "fr", "de", "pt-BR", "zh-Hans")
 TARGETS = (("windows", "x64"), ("mac", "arm64"), ("mac", "x64"))
+MAX_QUOTA_WAIT = 65 * 60
 
 
 def build_catalog(owners, session=None):
-    def fetch(operation, *args):
+    remaining_wait = MAX_QUOTA_WAIT
+
+    def fetch(operation, *args, **kwargs):
+        nonlocal remaining_wait
         while True:
             try:
-                return operation(*args)
+                return operation(*args, **kwargs)
             except releases.SessionEnded:
                 raise
             except releases.RateLimited:
-                delay = max(1, releases.retry_at(session) - time.time() + 1)
+                reset = max(releases.retry_at(session), releases.retry_at())
+                now = time.time()
+                delay = max(1, reset - now + 1)
+                if not reset or delay > remaining_wait:
+                    raise
+                remaining_wait -= delay
                 print(f"GitHub API quota exhausted. Retrying in {delay:.0f} seconds.", flush=True)
                 time.sleep(delay)
 
     def repositories(owner):
-        return list(releases.public_repositories(owner))
+        found = []
+        page = 1
+
+        def advance(next_page):
+            nonlocal page
+            page = next_page
+
+        def read_pages():
+            for source in releases.public_repositories(owner, page=page, advance=advance):
+                found.append(source)
+
+        fetch(read_pages)
+        return found
 
     catalogs = {target: {owner: [] for owner in owners} for target in TARGETS}
     stars = dict.fromkeys(owners, 0)
     count = 0
     for owner in owners:
-        for source in fetch(repositories, owner):
+        for source in repositories(owner):
             repo = source["repo"]
-            history = fetch(releases.history, repo)
+            history = fetch(releases.history, repo, index_downloads=True)
             if not history:
                 continue
-            latest = fetch(releases.latest_option, repo)
+            latest_tag = fetch(releases.latest_option, repo)["tag"]
+            total_downloads = sum(option["download_count"] for option in history)
             descriptions = {}
             listed = False
             for platform, arch in TARGETS:
                 def rank(option):
                     return {**option, "assets": releases.ranked_assets(
                         option["assets"], repo, option["tag"], platform, arch)}
-                current = rank(latest)
                 options = [rank(option) for option in history]
-                selected = current if releases.available(current) else next(
+                current = next((option for option in options if option["tag"] == latest_tag), None)
+                selected = current if current and releases.available(current) else next(
                     (option for option in options if releases.available(option)),
-                    current if current["tag"] else options[0])
+                    current or options[0])
                 tag = selected["tag"]
                 if tag not in descriptions:
                     descriptions[tag] = fetch(releases.describe_release, source, selected, {})
@@ -65,7 +87,7 @@ def build_catalog(owners, session=None):
                 if entry["isAddin"]:
                     catalogs[platform, arch][owner].append({
                         "source": source, "release": {**entry, **selected, "history": options,
-                                                     "historyLatestTag": current["tag"]}})
+                                                     "totalDownloads": total_downloads, "historyLatestTag": latest_tag}})
                     listed = True
             if listed:
                 count += 1

@@ -31,7 +31,7 @@ PALETTE_ID = "4FusionLab.CommunityStore.Palette"
 PALETTE_WIDTH, PALETTE_HEIGHT = 1000, 780
 PALETTE_MIN_WIDTH, PALETTE_MIN_HEIGHT = 300, 360
 CHECK_INTERVALS = profiles.CHECK_INTERVALS
-MARKET_SORTS = ("stars-desc", "stars-asc", "release-desc", "release-asc", "name-asc", "name-desc")
+MARKET_SORTS = ("downloads-desc", "stars-desc", "stars-asc", "release-desc", "release-asc", "name-asc", "name-desc")
 PALETTE_ACTIONS = frozenset((
     "state", "openUrl", "report", "language", "githubSignIn", "githubCopyCode", "githubOpenDevice",
     "githubCancel", "githubSignOut", "githubProfile",
@@ -925,6 +925,16 @@ class Store:
         elif kind == "avatar":
             avatar = next((item["ownerAvatar"] for item in self.discovered.get(key, []) if item.get("ownerAvatar")), "")
             work = lambda: {"avatar": self.artwork.avatar(avatar)} if avatar else {}
+        elif kind == "downloads":
+            release = self.latest.get(key, {})
+            if not release.get("isAddin") or not any(source["repo"] == key for source in self.sources()):
+                self.complete("artworkRejected", ticket)
+                return
+            session = self.github_session
+
+            def work():
+                with releases.use_session(session):
+                    return {"downloads": releases.download_series(key, release)}
         elif kind in ("card", "detail"):
             source = next((item for item in self.sources() if item["repo"] == key), None)
             release = self.latest.get(key, {})
@@ -1094,7 +1104,8 @@ class Store:
             identity = release.get("identity", {})
             entry = {**source, **identity}
             entry["artworkRevision"] = release.get("artworkRevision", "")
-            entry["description"] = release.get("description", "")
+            entry["description"] = releases.product_description(source, identity, self.language)
+            entry["totalDownloads"] = release.get("totalDownloads", 0)
             entry["stars"] = release.get("stars", 0)
             entry["tag"] = release["tag"]
             entry["notes"] = release.get("notes", "")

@@ -80,6 +80,43 @@ class RateLimitTests(unittest.TestCase):
             self.assertEqual(releases.retry_at(), 0)
 
 
+class ReleasePaginationTests(unittest.TestCase):
+    path = "repos/Owner/Example/releases"
+
+    @staticmethod
+    def response(data, headers=None):
+        response = io.BytesIO(json.dumps(data).encode())
+        response.headers = headers or {}
+        return response
+
+    def test_retries_transient_error_on_same_page_without_duplicate_results(self):
+        first = self.response([{"id": 1}], {"Link": '<page2>; rel="next"'})
+        failure = HTTPError("", 502, "Bad Gateway", {}, io.BytesIO())
+        last = self.response([{"id": 2}])
+        with (patch.object(releases, "request", side_effect=[first, failure, last]) as send,
+              patch.object(releases.time, "sleep") as sleep):
+            self.assertEqual(list(releases.release_pages(self.path)), [{"id": 1}, {"id": 2}])
+        self.assertEqual(send.call_args_list[1], send.call_args_list[2])
+        sleep.assert_called_once_with(1)
+        self.assertTrue(failure.fp.closed)
+
+    def test_stops_after_three_attempts_and_does_not_retry_rate_limits(self):
+        failures = [HTTPError("", 503, "Service Unavailable", {}, io.BytesIO()) for _ in range(3)]
+        with (patch.object(releases, "request", side_effect=failures) as send,
+              patch.object(releases.time, "sleep") as sleep,
+              self.assertRaises(HTTPError) as raised):
+            list(releases.release_pages(self.path))
+        self.assertIs(raised.exception, failures[-1])
+        self.assertEqual(send.call_count, 3)
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [1, 2])
+        with (patch.object(releases, "request", side_effect=releases.RateLimited) as send,
+              patch.object(releases.time, "sleep") as sleep,
+              self.assertRaises(releases.RateLimited)):
+            list(releases.release_pages(self.path))
+        send.assert_called_once()
+        sleep.assert_not_called()
+
+
 class ReleasePackageTests(unittest.TestCase):
     def setUp(self):
         self.source = {"repo": "Owner/Example", "name": "Example", "id": "manifest-id"}
@@ -339,6 +376,30 @@ class ReleasePackageTests(unittest.TestCase):
         self.assertEqual(result["stars"], 13)
         self.assertEqual(result["description"], "GitHub metadata")
         self.assertTrue(result["isAddin"])
+
+    def test_product_description_uses_about_then_localized_or_plain_manifest(self):
+        manifest = {"": "Default", "1049": "Описание", "pt-BR": "Português", "de": None}
+        identity = releases.manifest_identity({"description": manifest}, "Example")
+        for about, language, expected in ((" About ", "ru", "About"), (" ", "ru", "Описание"),
+                                          ("", "pt-BR", "Português"), ("", "de", "Default")):
+            with self.subTest(language=language, about=about):
+                self.assertEqual(releases.product_description({"description": about}, identity, language), expected)
+        for value, expected in (("Plain text", "Plain text"), ({"ja": "日本語"}, "日本語"),
+                                ([], ""), (True, ""), ({"": None}, "")):
+            identity = releases.manifest_identity({"description": value}, "Example")
+            self.assertEqual(releases.product_description({}, identity), expected)
+
+    def test_old_identity_refreshes_once_and_notes_never_become_product_descriptions(self):
+        selected = {"tag": "v1.0.0", "assets": [], "notes": "Changes since v0.9.0:"}
+        old = {**selected, "identityChecked": True, "identity": {"author": "Author"},
+               "description": selected["notes"]}
+        identity = releases.manifest_identity({"author": "Author"}, "Example")
+        with patch.object(releases, "release_identity", return_value=identity) as lookup:
+            refreshed = releases.describe_release(self.source, selected, old)
+            again = releases.describe_release(self.source, selected, refreshed)
+        lookup.assert_called_once()
+        self.assertEqual(again["description"], "")
+        self.assertEqual(again["notes"], selected["notes"])
 
     def test_tagged_manifest_author_is_discovered_when_an_older_cache_has_no_author(self):
         repo = self.source["repo"]

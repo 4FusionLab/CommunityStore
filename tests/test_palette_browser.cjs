@@ -36,7 +36,7 @@ async function translations(language) {
 }
 
 async function openPalette(browser, options) {
-  const {language, hangFirstState = false, missingTranslations = [], ...media} = options;
+  const {language, hangFirstState = false, missingTranslations = [], cardArtwork = {}, ...media} = options;
   const files = await fs.readdir(path.join(product, "locales"));
   const words = {};
   for (const file of files.filter((file) => file.endsWith(".json"))) {
@@ -53,7 +53,7 @@ async function openPalette(browser, options) {
     const file = url.pathname === "/" ? "/index.html" : url.pathname;
     return route.fulfill({path: path.join(product, "ui", file)});
   });
-  await page.addInitScript(({language, words, addin, catalog, hangFirstState}) => {
+  await page.addInitScript(({language, words, addin, catalog, hangFirstState, cardArtwork}) => {
     const model = {
       installed: [addin,
         {...addin, key: "linked", folder: "/fixture/Linked", name: "Linked Tool", repo: null, releaseRepo: null, external: true,
@@ -79,7 +79,16 @@ async function openPalette(browser, options) {
       window.fixture.calls.push({action, data});
       model.notice = "";
       if (action === "media") {
-        if (data.kind !== "detail") queueMicrotask(() => window.fixture.artwork({ticket: data.ticket, done: true}));
+        if (data.kind === "card" && cardArtwork[data.key]) {
+          queueMicrotask(() => {
+            for (const [field, value] of Object.entries(cardArtwork[data.key])) {
+              window.fixture.artwork({ticket: data.ticket, field, value});
+            }
+            window.fixture.artwork({ticket: data.ticket, done: true});
+          });
+        } else if (data.kind === "downloads" && window.fixture.downloads) {
+          queueMicrotask(() => window.fixture.artwork({ticket: data.ticket, field: "downloads", value: window.fixture.downloads, done: true}));
+        } else if (data.kind !== "detail") queueMicrotask(() => window.fixture.artwork({ticket: data.ticket, done: true}));
         return "";
       }
       if (action === "state" && hangState) {
@@ -132,7 +141,7 @@ async function openPalette(browser, options) {
       }
       return snapshot();
     }};
-  }, {language, words, addin, catalog, hangFirstState});
+  }, {language, words, addin, catalog, hangFirstState, cardArtwork});
   await page.goto(origin);
   await page.locator("body:not([data-loading])").waitFor();
   return {page, words, errors};
@@ -387,7 +396,95 @@ test("palette actions, keyboard focus and localization", async (suite) => {
       ["Publisher: Example", "Author: Someone Else"]);
     await page.locator('[data-tab="catalog"]').click();
     assert.match(await page.locator('[data-entry="catalog/Example/PanelTool"] .card-meta').innerText(),
-      /Publisher: Example\s+Author: Repository Author/);
+      /Publisher\s+Example\s+Author\s+Repository Author/);
+  });
+
+  await suite.test("release downloads show five versions and expand to individual files", async (test) => {
+    const {page} = await openPalette(browser, {language: "ru", viewport: {width: 360, height: 800}});
+    test.after(() => page.close());
+    await page.evaluate(() => {
+      window.fixture.downloads = Array.from({length: 7}, (_, i) => ({
+        tag: "v" + i, date: "2026-11-0" + (i + 1), files: [["archive.zip", i], ["checksum.txt", 1]]
+      }));
+    });
+    await page.locator('[data-tab="catalog"]').click();
+    await page.locator(".market-card").first().click();
+    const chart = page.locator(".release-downloads");
+    await chart.scrollIntoViewIfNeeded();
+    await chart.locator("summary").first().waitFor();
+    assert(await chart.evaluate(el => el.previousElementSibling.classList.contains("detail-section") &&
+      el.nextElementSibling.classList.contains("detail-links")));
+    assert.equal(await chart.locator("summary:visible").count(), 5);
+    assert.equal(await chart.locator(".download-total strong").textContent(), "28");
+    assert.match(await chart.locator("summary").first().textContent(), /^v6/);
+    await chart.locator("summary").first().click();
+    assert.match(await chart.locator(".download-files:visible").innerText(), /archive.zip/);
+    await chart.locator("button").click();
+    assert.equal(await chart.locator("summary:visible").count(), 7);
+    await chart.locator("button").click();
+    assert.equal(await chart.locator("summary:visible").count(), 5);
+    assert(await chart.evaluate(el => el.scrollWidth <= el.clientWidth));
+  });
+
+  await suite.test("Marketplace prefers the logo, falls back to a screenshot and then initials", async (test) => {
+    const logo = "data:image/png;base64," +
+      (await fs.readFile(path.join(product, "ui/assets/open-catalog.png"))).toString("base64");
+    const screenshot = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aJ1sAAAAASUVORK5CYII=";
+    const broken = "data:image/png;base64,YnJva2Vu";
+    const {page} = await openPalette(browser, {language: "en", cardArtwork: {
+      "Example/PanelTool": {shot0: screenshot, icon: logo},
+      "Another/GearTool": {icon: broken, shot0: screenshot},
+      "Supplier/MountTool": {icon: broken, shot0: "data:image/png;base64,YWxzbyBicm9rZW4="},
+    }});
+    test.after(() => page.close());
+    await page.locator('[data-tab="catalog"]').click();
+    for (const [repo, expected] of [["Example/PanelTool", logo], ["Another/GearTool", screenshot]]) {
+      const shown = page.locator(`[data-entry="catalog/${repo}"] .market-art img:visible`);
+      await shown.waitFor();
+      assert.equal(await shown.getAttribute("src"), expected);
+      assert(await shown.evaluate((image) => image.complete && image.naturalWidth > 0));
+    }
+    const empty = page.locator('[data-entry="catalog/Supplier/MountTool"] .market-art');
+    await page.waitForFunction(() => window.fixture.calls.some(({action, data}) =>
+      action === "media" && data.kind === "card" && data.key === "Supplier/MountTool"));
+    await empty.locator("img:not([src])").waitFor({state: "attached"});
+    assert.equal(await empty.locator(".card-initials:visible").innerText(), "MO");
+  });
+
+  await suite.test("catalog cards align and dispatch quick actions separately from details", async (test) => {
+    const {page} = await openPalette(browser, {language: "en"});
+    test.after(() => page.close());
+    await page.evaluate(() => {
+      const {model, publish} = window.fixture;
+      const {key, version, tag} = model.installed[0];
+      model.catalog[0].updates = [{key, version, tag}];
+      publish();
+    });
+    await page.locator('[data-tab="catalog"]').click();
+    for (const [width, columns] of [[360, 1], [720, 2], [1000, 3], [1800, 3]]) {
+      await page.setViewportSize({width, height: 800});
+      const layout = await page.locator("#catalog").evaluate(grid => {
+        const card = grid.querySelector(".market-card");
+        const rect = selector => card.querySelector(selector).getBoundingClientRect();
+        const icon = rect(".market-art"), title = rect(".card-title"), counts = rect(".repository-counts");
+        return {columns: getComputedStyle(grid).gridTemplateColumns.split(" ").length,
+          offset: Math.abs(icon.top + icon.height / 2 - title.top - title.height / 2),
+          counterOffset: Math.abs(icon.top + icon.height / 2 - counts.top - counts.height / 2),
+          separated: title.right <= counts.left, fits: grid.scrollWidth <= grid.clientWidth};
+      });
+      assert.equal(layout.columns, columns);
+      assert(layout.offset < 1 && layout.counterOffset < 1 && layout.separated && layout.fits);
+    }
+    const row = name => page.locator(".market-row").filter({has: page.locator(".card-title", {hasText: name})});
+    await row("Gear Tool").locator(".card-install").click();
+    await page.waitForFunction(() => window.fixture.calls.some(c => c.action === "install" && c.data.asset === "GearTool.zip"));
+    await row("Mount Tool").locator(".card-install").click();
+    assert(await page.locator("#confirm").isVisible());
+    await page.keyboard.press("Escape");
+    assert.match(await row("Panel Tool").locator(".card-release").innerText(), /1\.0\.0 → v2\.0\.0/);
+    await row("Panel Tool").locator(".card-update").click();
+    await page.locator("#batch-preview[open]").waitFor();
+    assert.equal(await page.locator("#detail-title").isVisible(), false);
   });
 
   await suite.test("Sources displays every trusted owner and allows removal of personal sources", async (test) => {
@@ -528,11 +625,32 @@ test("palette actions, keyboard focus and localization", async (suite) => {
     assert(await page.locator("#market-sort").isVisible());
   });
 
+  await suite.test("catalog cards and details show localized release download counts", async (test) => {
+    const {page, words} = await openPalette(browser, {language: "ru"});
+    test.after(() => page.close());
+    await page.evaluate(() => {
+      window.fixture.model.catalog[0].totalDownloads = 12345;
+      window.fixture.publish();
+    });
+    await page.locator('[data-tab="catalog"]').click();
+    const formatted = (12345).toLocaleString("ru");
+    const label = words.ru.release_downloads;
+    const card = page.locator(".market-card").filter({hasText: addin.name});
+    const counter = card.getByRole("img", {name: label + " · " + formatted});
+    assert.equal(await counter.textContent(), formatted);
+    assert.match(await counter.locator(".icon").evaluate(el => getComputedStyle(el).maskImage), /download\.svg/);
+    assert.equal(await page.getByRole("img", {name: label + " · 0", exact: true}).count(), 2);
+    await card.click();
+    assert.equal(await page.locator(".detail-byline").getByTitle(label).textContent(), formatted);
+  });
+
   await suite.test("Marketplace sorts filtered results and puts undated releases last", async (test) => {
     const {page} = await openPalette(browser, {language: "en"});
     test.after(() => page.close());
     await page.evaluate(() => {
       const {model, publish} = window.fixture;
+      model.catalog[2].totalDownloads = 120;
+      model.catalog[0].totalDownloads = 11;
       model.catalog[0].publishedAt = "2025-01-01T00:00:00Z";
       model.catalog[1].publishedAt = "2024-02-01T00:00:00Z";
       publish();
@@ -556,6 +674,7 @@ test("palette actions, keyboard focus and localization", async (suite) => {
     const titles = page.locator(".card-title strong");
     const [panel, gear, mount] = catalog.map((row) => row.name);
     for (const [order, expected] of [
+      ["downloads-desc", [mount, panel, gear]],
       ["stars-desc", [gear, mount, panel]], ["stars-asc", [panel, mount, gear]],
       ["release-desc", [panel, gear, mount]], ["release-asc", [gear, panel, mount]],
       ["name-asc", [gear, mount, panel]], ["name-desc", [panel, mount, gear]],

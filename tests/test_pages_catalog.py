@@ -23,9 +23,60 @@ class CatalogBuildTests(unittest.TestCase):
               patch.object(build_catalog.time, "time", return_value=100),
               patch.object(build_catalog.time, "sleep") as sleep):
             build_catalog.build_catalog(["org"], session)
-        repos.assert_called_once_with("org")
+        self.assertEqual(repos.call_count, 1)
         self.assertEqual([call.args[0] for call in history.call_args_list], ["org/a", "org/b", "org/b"])
+        self.assertTrue(all(call.kwargs == {"index_downloads": True} for call in history.call_args_list))
         sleep.assert_called_once_with(21)
+
+    def test_owner_listing_resumes_on_the_limited_page(self):
+        from scripts import build_catalog
+
+        api = build_catalog.releases
+        first_page = io.BytesIO(b'[{"full_name":"Org/A","name":"A"}]')
+        first_page.headers = {"Link": 'rel="next"'}
+        second_page = io.BytesIO(b'[{"full_name":"Org/B","name":"B"}]')
+        second_page.headers = {}
+        limited = HTTPError("", 403, "Forbidden", {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "130"}, None)
+        session = api.GitHubSession(build_catalog.github_auth.Tokens("test-token"))
+        now = 100
+
+        def wait(delay):
+            nonlocal now
+            now += delay
+
+        with (api.use_session(session),
+              patch.object(api, "_open_metadata", side_effect=[first_page, limited, second_page]) as get,
+              patch.object(api, "history", return_value=[]) as history,
+              patch.object(build_catalog.time, "time", side_effect=lambda: now),
+              patch.object(build_catalog.time, "sleep", side_effect=wait) as sleep):
+            build_catalog.build_catalog(["Org"], session)
+        self.assertEqual([call.args[0].full_url.rsplit("=", 1)[-1] for call in get.call_args_list], ["1", "2", "2"])
+        self.assertEqual([call.args[0] for call in history.call_args_list], ["Org/A", "Org/B"])
+        sleep.assert_called_once_with(31)
+
+    def test_quota_wait_budget_includes_anonymous_rate_limit(self):
+        from scripts import build_catalog
+
+        api = build_catalog.releases
+        session = api.GitHubSession(None)
+        with (patch.object(api, "_retry_at", 2100),
+              patch.object(api, "public_repositories", side_effect=api.RateLimited) as repos,
+              patch.object(build_catalog.time, "time", return_value=100),
+              patch.object(build_catalog.time, "sleep") as sleep):
+            with self.assertRaises(api.RateLimited):
+                build_catalog.build_catalog(["org"], session)
+        self.assertEqual(repos.call_count, 2)
+        sleep.assert_called_once_with(2001)
+
+    def test_ended_session_does_not_wait(self):
+        from scripts import build_catalog
+
+        api = build_catalog.releases
+        with (patch.object(api, "public_repositories", side_effect=api.SessionEnded),
+              patch.object(build_catalog.time, "sleep") as sleep):
+            with self.assertRaises(api.SessionEnded):
+                build_catalog.build_catalog(["org"])
+        sleep.assert_not_called()
 
     def test_build_uses_workflow_token_for_repository_metadata(self):
         from scripts import build_catalog
@@ -67,6 +118,54 @@ class PagesCacheTests(unittest.TestCase):
             payload = {"invalid": True}
             get.side_effect = response
             self.assertEqual(pages_catalog.load(directory), {"4FusionLab": []})
+
+
+class IndexedDownloadTests(unittest.TestCase):
+    def test_downloads_across_release_and_asset_pages(self):
+        from scripts import build_catalog
+        repo = "Org/Tool"
+        source = {"repo": repo, "name": "Tool", "topics": ["fusion-addin"], "stars": 2}
+        base = f"https://api.github.com/repos/{repo}/releases"
+        stable = {"id": 1, "tag_name": "v1.0.0"}
+        preview = {"id": 2, "tag_name": "v2.0.0", "prerelease": True}
+        checksum = {"id": 12, "name": "Tool.zip.sha256", "download_count": 4}
+        package = {"id": 11, "name": "Tool.zip", "download_count": 15,
+                   "browser_download_url": f"https://github.com/{repo}/releases/download/v1.0.0/Tool.zip",
+                   "digest": "sha256:" + "0" * 64}
+        pages = {
+            ("", 1): ([stable], True),
+            ("", 2): ([stable, preview, {"id": 3, "draft": True}], False),
+            ("/1/assets", 1): ([package, checksum], True),
+            ("/1/assets", 2): ([checksum, {"id": 13, "name": "notes.txt", "download_count": 6}], False),
+            ("/2/assets", 1): ([{"id": 14, "name": "demo.png", "download_count": 7}], False),
+        }
+
+        def request(url, accept):
+            path, page = url.removeprefix(base).split("?per_page=100&page=")
+            data, more = pages.pop((path, int(page)))
+            response = io.BytesIO(json.dumps(data).encode())
+            response.headers = {"Link": 'rel="next"' if more else ""}
+            return response
+
+        api = build_catalog.releases
+        with (patch.object(api, "public_repositories", return_value=[source]),
+              patch.object(api, "request", side_effect=request),
+              patch.object(api, "github_json", return_value=stable),
+              patch.object(api, "release_identity", return_value={})):
+            catalogs, count, _ = build_catalog.build_catalog(["Org"])
+        self.assertFalse(pages)
+        self.assertEqual(count, 1)
+        for owners in catalogs.values():
+            row, = pages_catalog.parse({"schemaVersion": 1, "owners": owners})["Org"]
+            release = row["release"]
+            self.assertEqual(release["totalDownloads"], 32)
+            self.assertEqual([item["download_count"] for item in release["history"]], [25, 7])
+            self.assertEqual([item["download_count"] for item in release["attachments"]], [15, 4, 6])
+            series = api.download_series(repo, release)
+            self.assertEqual([row["tag"] for row in series], ["v1.0.0", "v2.0.0"])
+            self.assertEqual(series[1]["files"], [["demo.png", 7]])
+            package, = release["assets"]
+            self.assertEqual((package["name"], package["download_count"]), ("Tool.zip", 15))
 
 
 class IndexedArtworkTests(unittest.TestCase):

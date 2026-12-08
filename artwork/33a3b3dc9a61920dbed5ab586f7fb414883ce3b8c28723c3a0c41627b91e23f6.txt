@@ -1,5 +1,5 @@
 # ProjectVault
-**Version:** 2.2.0
+**Version:** 2.4.0
 
 **Author:** Ed Johnson (Making With An EdJ)
 
@@ -24,6 +24,17 @@ Fusion stores your designs in the cloud, and exporting them by hand means openin
 * **Backup profiles and themes:** Save your settings as named profiles, and choose from the seven standard themes (plus System).
 
 ---
+## ✨ What's New in v2.4.0
+
+* **Every backup keeps its own data:** The search index, changelog stats and backup history now live in a `!ProjectVault_Data` folder inside each backup destination. Different backups never mix, and the data travels with the backup if you copy or move it. A new **Backup data** section on the Search tab shows which backup Search is using and lets you switch (see "Data Storage" below).
+* **Unreachable drive is handled:** If the backup location is not available, Search says so instead of silently falling back.
+
+## ✨ What's New in v2.3.0
+
+* **Drawings go last:** Fusion closes the palette when a drawing opens, so drawings are now processed as a final phase after everything else. The palette stays available for the main backup, and it comes back (in its old position, with the result) when the drawings are done.
+* **Optional ZIP:** Tick **Create ZIP after backup** to also get a timestamped ZIP of the project folder beside it in the destination, handy for copying or moving the whole backup. The backup folder itself is unchanged.
+* **A second toolbar button:** ProjectVault is now also under **Utilities → Add-Ins**.
+
 ## ✨ What's New in v2.2.0
 
 * **Self-contained F3Z tracking for linked assemblies:** A backup can only save a linked design with its links (`Name.f3z.f3d`). Find them with the Search tab's new **Linked F3Z** filter (**Needs F3Z export** / **F3Z saved**), click **Open in Fusion**, export an F3Z, and save it as `Name.f3z` in the **Show Backup** folder (the card shows the exact name). The next search marks it saved, and flags it **out of date** if the cloud design changes later or **not readable** if the file is not a valid F3Z. Nothing is stored or written to your designs.
@@ -81,7 +92,7 @@ This add-in requires a quick manual installation. You can choose to install it i
 5. **Locate:** Navigate to your custom folder, select the `ProjectVault` folder, and click **Select Folder**.
 6. **Run the Add-in:** Make sure the **Add-Ins** filter checkbox is checked. You should see **ProjectVault** in the list of add-ins. You may want to check the **Run on startup** option so it automatically runs when Fusion starts. Click the **Run** icon to execute the add-in.
 
-A **ProjectVault** button appears in the toolbar (**Solid → Create**) and opens the palette.
+A **ProjectVault** button appears in the toolbar under **Solid → Create** and also under **Utilities → Add-Ins**. Either one opens the palette.
 
 ## Using ProjectVault
 
@@ -93,7 +104,8 @@ Click the **ProjectVault** toolbar button to open the palette. The **Backup** ta
 4. **Design formats.** Fusion archive (.f3d) is on by default; add STEP, STL and/or 3MF if you want them. Each is one file per design (`Name.step`, `Name.stl`, `Name.3mf`) next to the `.f3d`. At least one format must be selected. Designs with no visible bodies (for example sketch-only designs made for a DXF) get only the `.f3d`; they are listed in the report.
 5. **Skip files that are already up to date.** Much faster for repeat backups, since unchanged designs are never opened. A design is skipped only when every selected format is current, so adding STEP later creates just the STEP files. Turn it off to overwrite everything.
 6. **Also download non-design files.** Downloads txt, csv, zip, image and other uploaded files alongside your designs.
-7. **Drawings.** Drawings can't be downloaded, so choose to skip them, open and auto-export them (PDF, DXF and/or DWG), or open them and leave them open for a manual export.
+7. **Drawings.** Drawings can't be downloaded, so choose to skip them, open and auto-export them (PDF, DXF and/or DWG), or open them and leave them open for a manual export. Fusion closes the palette when a drawing opens, so drawings are processed last and the palette returns at the end.
+8. **Create ZIP after backup.** Optional. Writes a timestamped ZIP of the project folder next to it in the destination (an extra copy to move or share; not created if you stop the run).
 
 Click **Start Backup**. Progress shows in the palette, and the result appears under **Last backup result**, with buttons to open the log file or its folder. The complete report is also written to the Text Commands window and appended to `!Project_Export_Log.txt` in the project's export folder.
 
@@ -101,7 +113,7 @@ Click **Start Backup**. Progress shows in the palette, and the result appears un
 
 ### Search, indexing and scanning
 
-The **Search** tab searches a local index of your cloud files (`catalog.json`, kept on this computer). Every backup refreshes the index for the files it walks, so you rarely need the separate **Index** section there. Each result shows where the file lives, when it was last modified and backed up, and (for designs) the Changelog Sidecar counts and latest entry. The filters (Project, Type, Modified, Changelog, Backup, Linked F3Z, Sort by) stay pinned at the top while results scroll. **Open in Fusion** opens the file; **Show Backup** opens your file manager on the backed-up copy. Linked assemblies have their own **Type** filter, and the **Linked F3Z** filter lists the ones that still need a hand-exported F3Z.
+The **Search** tab searches a local index of your cloud files (`catalog.json`, kept in the backup's `!ProjectVault_Data` folder). Every backup refreshes the index for the files it walks, so you rarely need the separate **Index** section there. Each result shows where the file lives, when it was last modified and backed up, and (for designs) the Changelog Sidecar counts and latest entry. The filters (Project, Type, Modified, Changelog, Backup, Linked F3Z, Sort by) stay pinned at the top while results scroll. **Open in Fusion** opens the file; **Show Backup** opens your file manager on the backed-up copy. Linked assemblies have their own **Type** filter, and the **Linked F3Z** filter lists the ones that still need a hand-exported F3Z.
 
 On the **Backup** tab, **What to do** chooses between a normal backup and **Index and scan only**. Index and scan only needs no destination or formats, exports nothing, and only opens designs whose changelog stats are missing or out of date. **Scope** chooses one project (optionally one folder) or several whole projects; click **Load list**, tick the projects, and they run one after another. For a first run over a whole library, expect it to open every design once. If Fusion ever crashes mid-run, `last_activity.txt` in the add-in folder names the project and file it was on, and the projects that already finished are saved.
 
@@ -134,7 +146,7 @@ For the fellow coders and makers out there, here is how ProjectVault was built:
 * **Language:** Python (Fusion API)
 * **Interface:** Dockable HTML palette (HTML/CSS/JavaScript) with Fusion's native folder dialog
 * **Local web server (optional):** The Search tab's "Open in browser" uses a Python standard-library HTTP server on 127.0.0.1 (see the security notes above).
-* **Data Storage:** Exported files go to the local folder you choose. Palette position, theme and saved backup profiles are stored as small JSON files in the add-in folder, along with `catalog.json` (search index), `design_stats.json` (changelog stats) and `backup_history.json` (last backups). These are per-computer and not synced; deleting them only resets Search and history, and a backup rebuilds them.
+* **Data Storage:** Exported files go to the local folder you choose. Palette position, theme and saved backup profiles are stored as small JSON files in the add-in folder. The search index (`catalog.json`), changelog stats (`design_stats.json`) and backup history (`backup_history.json`) live in a `!ProjectVault_Data` folder inside each backup destination, so every backup has its own and they move with it. The first time you use a destination its data folder is created from any data the add-in kept before; the old files in the add-in folder are left alone. Deleting a `!ProjectVault_Data` folder only resets Search and history for that backup, and a backup rebuilds it.
 
 ## Acknowledgements & Credits
 

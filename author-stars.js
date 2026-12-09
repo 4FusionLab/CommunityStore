@@ -28,7 +28,7 @@ const catalogAuthorStars = {
   "inspace9018": 8,
   "makepartsnow": 0,
   "edjohnson100": 7,
-  "cad-lifeboat": 7,
+  "cad-lifeboat": 8,
   "zcohen-nerd": 18,
   "mrmees": 0,
   "AHoop91": 0,

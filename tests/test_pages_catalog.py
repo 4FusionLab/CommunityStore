@@ -54,6 +54,63 @@ class CatalogBuildTests(unittest.TestCase):
         self.assertEqual([call.args[0] for call in history.call_args_list], ["Org/A", "Org/B"])
         sleep.assert_called_once_with(31)
 
+    def test_owner_listing_404_skips_only_that_owner_and_retries_next_build(self):
+        from scripts import build_catalog
+
+        api = build_catalog.releases
+
+        def page(owner, *, next_page=False):
+            response = io.BytesIO(json.dumps([{"full_name": f"{owner}/Addin", "name": "Addin",
+                                               "stargazers_count": 3}]).encode())
+            response.headers = {"Link": 'rel="next"'} if next_page else {}
+            return response
+
+        missing = HTTPError("", 404, "Not Found", {}, None)
+        release = {"tag": "v1.0.0", "assets": [], "download_count": 5}
+        session = api.GitHubSession(build_catalog.github_auth.Tokens("test-token"))
+        with (api.use_session(session),
+              patch.object(api, "_open_metadata", side_effect=[
+                    page("Absent", next_page=True), missing, page("Healthy"),
+                    page("Absent"), page("Healthy")]),
+              patch.object(api, "history", return_value=[release]) as history,
+              patch.object(api, "latest_option", return_value=release),
+              patch.object(api, "describe_release", return_value={"isAddin": True}),
+              patch("builtins.print") as warn):
+            catalogs, count, stars = build_catalog.build_catalog(["Absent", "Healthy"], session)
+            restored, restored_count, _ = build_catalog.build_catalog(["Absent", "Healthy"], session)
+
+        self.assertEqual((count, stars), (1, {"Absent": 0, "Healthy": 3}))
+        self.assertEqual(restored_count, 2)
+        for target in build_catalog.TARGETS:
+            self.assertEqual(catalogs[target]["Absent"], [])
+            self.assertEqual(catalogs[target]["Healthy"][0]["source"]["repo"], "Healthy/Addin")
+            self.assertEqual(restored[target]["Absent"][0]["source"]["repo"], "Absent/Addin")
+        self.assertEqual([call.args[0] for call in history.call_args_list],
+                         ["Healthy/Addin", "Absent/Addin", "Healthy/Addin"])
+        warning = warn.call_args.args[0]
+        self.assertIn("Absent", warning)
+        self.assertIn("404", warning)
+
+    def test_owner_listing_does_not_hide_other_http_errors(self):
+        from scripts import build_catalog
+
+        for status in (401, 403, 500):
+            with (self.subTest(status=status),
+                  patch.object(build_catalog.releases, "public_repositories",
+                               side_effect=HTTPError("", status, "", {}, None)),
+                  self.assertRaises(HTTPError) as error):
+                build_catalog.build_catalog(["Org"])
+            self.assertEqual(error.exception.code, status)
+
+    def test_all_owner_404s_abort_instead_of_publishing_empty_catalog(self):
+        from scripts import build_catalog
+
+        with (patch.object(build_catalog.releases, "public_repositories",
+                           side_effect=[HTTPError("", 404, "", {}, None) for _ in range(2)]),
+              patch("builtins.print"),
+              self.assertRaisesRegex(RuntimeError, "No trusted owner could be listed")):
+            build_catalog.build_catalog(["First", "Second"])
+
     def test_quota_wait_budget_includes_anonymous_rate_limit(self):
         from scripts import build_catalog
 

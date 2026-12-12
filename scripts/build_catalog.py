@@ -24,7 +24,6 @@ MAX_QUOTA_WAIT = 65 * 60
 
 
 def build_catalog(owners, session=None):
-    owners = tuple(owners)
     remaining_wait = MAX_QUOTA_WAIT
 
     def fetch(operation, *args, **kwargs):
@@ -62,7 +61,7 @@ def build_catalog(owners, session=None):
     catalogs = {target: {owner: [] for owner in owners} for target in TARGETS}
     stars = dict.fromkeys(owners, 0)
     count = 0
-    listed_owners = 0
+    skipped_owner = False
     for owner in owners:
         try:
             sources = repositories(owner)
@@ -70,11 +69,11 @@ def build_catalog(owners, session=None):
             if error.code != 404:
                 raise
             error.close()
+            skipped_owner = True
             # Do not publish partial results for this owner if a later page failed.
             print(f"Warning: skipping trusted owner {owner} for this build (GitHub repository listing HTTP 404).",
                   flush=True)
             continue
-        listed_owners += 1
         for source in sources:
             repo = source["repo"]
             history = fetch(releases.history, repo, index_downloads=True)
@@ -105,8 +104,8 @@ def build_catalog(owners, session=None):
             if listed:
                 count += 1
                 stars[owner] += source["stars"]
-    if owners and not listed_owners:
-        raise RuntimeError("No trusted owner could be listed; refusing to publish an empty catalog.")
+    if skipped_owner and count == 0:
+        raise RuntimeError("After skipping unavailable owners, refusing to publish an empty catalog.")
     return catalogs, count, stars
 
 

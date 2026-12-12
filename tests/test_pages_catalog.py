@@ -108,8 +108,24 @@ class CatalogBuildTests(unittest.TestCase):
         with (patch.object(build_catalog.releases, "public_repositories",
                            side_effect=[HTTPError("", 404, "", {}, None) for _ in range(2)]),
               patch("builtins.print"),
-              self.assertRaisesRegex(RuntimeError, "No trusted owner could be listed")):
+              self.assertRaisesRegex(RuntimeError, "refusing to publish an empty catalog")):
             build_catalog.build_catalog(["First", "Second"])
+
+    def test_mixed_404_and_empty_listing_leave_previous_catalog_untouched(self):
+        from scripts import build_catalog
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / build_catalog.trusted_stores.FILENAME).write_text(
+                json.dumps({"schemaVersion": 1, "owners": ["Absent", "Empty"]}), encoding="utf-8")
+            output = root / "new-catalog"
+            with (patch.object(build_catalog, "ROOT", root),
+                  patch.object(build_catalog.releases, "public_repositories",
+                               side_effect=[HTTPError("", 404, "", {}, None), []]),
+                  patch("builtins.print"),
+                  self.assertRaisesRegex(RuntimeError, "refusing to publish an empty catalog")):
+                build_catalog.build(output)
+            self.assertFalse(output.exists())
 
     def test_quota_wait_budget_includes_anonymous_rate_limit(self):
         from scripts import build_catalog

@@ -3,7 +3,7 @@ const catalogAuthorStars = {
   "fusion2van": 68,
   "Artem-Viveritsa": 0,
   "dwragon": 6,
-  "thomasa88": 353,
+  "thomasa88": 354,
   "Botrops1": 32,
   "AndreasOKircher": 6,
   "rambros3d": 8,
@@ -39,7 +39,7 @@ const catalogAuthorStars = {
   "ankycheng": 0,
   "arashsajjadi": 0,
   "bkgravely": 0,
-  "blademonkey": 12,
+  "blademonkey": 11,
   "jkkicks": 18,
   "loic-daigle": 1,
   "reerooryu": 2,
@@ -48,4 +48,4 @@ const catalogAuthorStars = {
   "zommarin": 0,
   "zyeborm": 0
 };
-const catalogAddinCount = 79;
+const catalogAddinCount = 78;

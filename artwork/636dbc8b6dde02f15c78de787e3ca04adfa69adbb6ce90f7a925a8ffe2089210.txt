@@ -67,9 +67,9 @@ Download the latest [Paramood release](https://github.com/4FusionLab/Paramood/re
 | Area | Capability |
 | --- | --- |
 | **Quick input** | One field for calculations and parameter assignments. Expressions without `=` are evaluated; assignments open a preview and require an explicit **Apply parameters** action. |
-| **Batch parameters** | Create and update parameters from semicolon-separated definitions, preserving formula references. |
+| **Batch parameters** | Create and update parameters from semicolon-separated definitions, preserving formula references. The palette opens the groups containing newly created parameters. |
 | **IntelliSense** | CodeMirror completion for parameters, virtual paths, all 26 Fusion functions and four constants; nested Signature Help, active arguments, and conservative diagnostics. [Expression reference](docs/EXPRESSION_REFERENCE.md). |
-| **Parameter browser** | A searchable, collapsible tree of named and model parameters; search names, paths, expressions and comments while preserving editor focus and prior scroll. |
+| **Parameter browser** | Browse model parameters by assembly, nested component and creating operation in Timeline order. Search names, paths, expressions and comments in both parameter trees while preserving editor focus and prior scroll. |
 | **Inline editing** | Click a value to edit with IntelliSense. Press **Enter** to validate and apply or **Escape** to cancel. |
 | **Naming and dependencies** | Click an editable parameter name to rename it, or drag the name into an existing virtual group. Rename or drag a group to move its full subtree. A model value such as `20 (d_min)` shows its expression; driven sketch dimensions are displayed in parentheses and are read-only. |
 | **Find References** | Magnifying-glass search for direct and indirect parameter uses, drill-down through dependent parameters, and timeline selection. Dashed names mark verified unused user parameters. |

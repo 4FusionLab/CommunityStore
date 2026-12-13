@@ -61,8 +61,20 @@ def build_catalog(owners, session=None):
     catalogs = {target: {owner: [] for owner in owners} for target in TARGETS}
     stars = dict.fromkeys(owners, 0)
     count = 0
+    skipped_owner = False
     for owner in owners:
-        for source in repositories(owner):
+        try:
+            sources = repositories(owner)
+        except HTTPError as error:
+            if error.code != 404:
+                raise
+            error.close()
+            skipped_owner = True
+            # Do not publish partial results for this owner if a later page failed.
+            print(f"Warning: skipping trusted owner {owner} for this build (GitHub repository listing HTTP 404).",
+                  flush=True)
+            continue
+        for source in sources:
             repo = source["repo"]
             history = fetch(releases.history, repo, index_downloads=True)
             if not history:
@@ -92,6 +104,8 @@ def build_catalog(owners, session=None):
             if listed:
                 count += 1
                 stars[owner] += source["stars"]
+    if skipped_owner and count == 0:
+        raise RuntimeError("After skipping unavailable owners, refusing to publish an empty catalog.")
     return catalogs, count, stars
 
 

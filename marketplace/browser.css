@@ -1,0 +1,72 @@
+:root {
+  font-size: 15px;
+}
+
+body > header > .toolbar,
+.browser-header {
+  width: min(100%, 1240px);
+  margin-inline: auto;
+}
+
+.browser-header,
+.browser-controls,
+.browser-brand,
+.browser-field {
+  display: flex;
+  align-items: center;
+}
+
+.browser-header {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px 12px 6px;
+}
+
+.browser-brand {
+  gap: 8px;
+  color: var(--ink);
+  text-decoration: none;
+  font-size: 1.18rem;
+  font-weight: 680;
+}
+
+.browser-brand img {
+  width: 30px;
+  height: 30px;
+  object-fit: contain;
+}
+
+.browser-controls,
+.browser-field {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.browser-field {
+  color: var(--secondary);
+  font-size: .87rem;
+}
+
+#catalog {
+  gap: 10px;
+}
+
+#detail {
+  max-width: 860px;
+  margin-inline: auto;
+}
+
+@media (max-width: 550px) {
+  .browser-header {
+    row-gap: 6px;
+  }
+
+  .browser-controls {
+    width: 100%;
+  }
+
+  .browser-field {
+    gap: 4px;
+  }
+}

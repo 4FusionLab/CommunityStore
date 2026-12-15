@@ -1449,7 +1449,10 @@ document.addEventListener("keydown", (event) => {
     find("search").select();
     return;
   }
-  if (event.key === "Escape" && detail) closeDetails();
+  if (event.key === "Escape" && detail) {
+    if (browserStore) browserStore.closeEntry();
+    else closeDetails();
+  }
 });
 find("search").addEventListener("input", (event) => {
   searchTerms[tab] = event.target.value;

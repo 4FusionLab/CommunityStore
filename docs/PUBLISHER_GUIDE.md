@@ -16,6 +16,8 @@ Community Store also recognizes an ordinary Fusion add-in in the selected tag's 
 
 Without a recognized topic or tagged manifest, the Store can discover an add-in by inspecting an eligible uploaded ZIP with a GitHub digest and a supported version tag. A topic can get a release listed without a valid installable package. Keep the tagged manifest even when using a topic so the Store can identify the add-in by ID and discover its bundled artwork.
 
+The [web Marketplace](https://4fusionlab.github.io/CommunityStore/marketplace/?lang=en) uses the same published snapshots as the default catalog. Select a Fusion platform to preview the release and ZIPs offered for it.
+
 Starting with Community Store 1.3.0, users can filter by repository topics and manifest author. Users can search both lists and select several values. A match with any selected author and any selected topic qualifies. Topics are sorted by the number of add-ins matching the current sources, search and author filters. Ties are alphabetical. When the author is missing, the filter uses the GitHub owner. Set relevant topics such as `woodworking` on the repository to help users find your add-in.
 
 ## Request inclusion as a trusted source

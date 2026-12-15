@@ -28,7 +28,8 @@ function markdownURL(value, base) {
 function artworkImage(path, alt, artwork) {
   const field = artwork?.readmePaths?.[path];
   const data = typeof field === "string" && /^(?:icon|shot[0-2]|readmeShot[0-3])$/.test(field) && artwork[field];
-  if (typeof data !== "string" || !/^data:image\/(?:png|jpeg|webp);base64,/.test(data)) return null;
+  if (typeof data !== "string" || !(browserStore ? browserStore.isArtworkURL(data)
+    : /^data:image\/(?:png|jpeg|webp);base64,/.test(data))) return null;
   const image = node("img", "markdown-image");
   image.alt = alt;
   image.src = data;
@@ -113,7 +114,7 @@ function externalLink(label, href) {
 
 document.addEventListener("click", (event) => {
   const link = event.target.closest("a[data-external]");
-  if (!link) return;
+  if (!link || browserStore) return;
   event.preventDefault();
   send("openUrl", {url: link.href});
 });
@@ -159,14 +160,18 @@ function startArtwork() {
     const ticket = String(++nextTicket);
     artworkRequests.set(ticket, record);
     record.timeout = setTimeout(() => finishArtwork(ticket), 90000);
-    const data = JSON.stringify({ticket, key: record.key, kind: record.kind});
+    const data = {ticket, key: record.key, kind: record.kind};
     requestArtwork(ticket, data);
   }
 }
 
 async function requestArtwork(ticket, data) {
   try {
-    await window.adsk.fusionSendData("communityStore:media", data);
+    if (browserStore) {
+      const record = artworkRequests.get(ticket);
+      record.data = await browserStore.artwork(data);
+      finishArtwork(ticket);
+    } else await window.adsk.fusionSendData("communityStore:media", JSON.stringify(data));
   } catch {
     finishArtwork(ticket);
   }
@@ -178,7 +183,7 @@ const artworkObserver = new IntersectionObserver((entries) => {
     if (!target.isConnected || isIntersecting) {
       artworkObserver.unobserve(target);
       const record = visibility.get(target);
-      if (target.isConnected && record && !record.started && window.adsk?.fusionSendData) {
+      if (target.isConnected && record && !record.started && (browserStore || window.adsk?.fusionSendData)) {
         record.started = true;
         if (record.kind === "detail") artworkQueue.unshift(record);
         else artworkQueue.push(record);
@@ -276,12 +281,17 @@ function detailButton(control, kind, key, name) {
   control.dataset.entry = kind + "/" + key;
   control.setAttribute("aria-label", t("open_details", {name}));
   control.addEventListener("click", () => {
-    const main = document.querySelector("main");
-    detail = {kind, key, scroll: main.scrollTop, entry: control.dataset.entry};
-    render();
-    main.scrollTop = 0;
-    find("detail-title")?.focus({preventScroll: true});
+    openDetails(kind, key);
+    browserStore?.openEntry(key);
   });
+}
+
+function openDetails(kind, key) {
+  const main = document.querySelector("main");
+  detail = {kind, key, scroll: main.scrollTop, entry: kind + "/" + key};
+  render();
+  main.scrollTop = 0;
+  find("detail-title")?.focus({preventScroll: true});
 }
 
 function closeDetails() {
@@ -345,9 +355,9 @@ function detailActions(local, entry, installations) {
     trigger.dataset.detailFocus = "actions";
     actions.append(menu);
   } else if (entry.available && !entry.matches.length) {
-    const install = button(t("install"), "primary", () => requestPackage(entry), state.pending);
+    const install = button(t(browserStore ? "browser_download_zip" : "install"), "primary", () => requestPackage(entry), state.pending);
     install.dataset.detailFocus = "install";
-    install.setAttribute("aria-describedby", "install-disclosure");
+    if (!browserStore) install.setAttribute("aria-describedby", "install-disclosure");
     actions.append(install);
   }
   return actions;
@@ -429,7 +439,7 @@ function detailDocumentation(container, record, root, open) {
           if (image) fallback.replaceWith(image);
         }
       }
-    } else if (data.readmeUnavailable || record.done || !window.adsk?.fusionSendData) {
+    } else if (data.readmeUnavailable || record.done || !(browserStore || window.adsk?.fusionSendData)) {
       loading.hidden = true;
       status.textContent = t("readme_unavailable");
     }
@@ -520,7 +530,8 @@ function renderDetails(local, entry, installations) {
   const href = sameEntry && target.contains(focused) && focused.getAttribute("href");
   target.dataset.entry = detail.entry;
   const record = entry ? artworkFor(entry, "detail") : null;
-  const back = button(t(tab === "installed" ? "back_to_addins" : "back_to_market"), "back", closeDetails);
+  const back = button(t(tab === "installed" ? "back_to_addins" : "back_to_market"), "back",
+    browserStore ? browserStore.closeEntry : closeDetails);
   back.prepend(icon("arrow-left"));
   const header = node("header", "detail-header");
   const navigation = node("div", "detail-navigation");
@@ -594,7 +605,7 @@ function renderDetails(local, entry, installations) {
   const report = reportButton("addin", entry?.repo);
   report.dataset.detailFocus = "report";
   links.append(report);
-  const disclosure = !local && entry.available && !entry.matches.length ? [installDisclosure(entry)] : [];
+  const disclosure = !browserStore && !local && entry.available && !entry.matches.length ? [installDisclosure(entry)] : [];
   if (entry && !entry.available && !entry.matches.length) {
     disclosure.push(node("p", "install-disclosure", t("compatibility_unavailable")));
   }

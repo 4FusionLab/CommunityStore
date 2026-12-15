@@ -1,8 +1,9 @@
 "use strict";
 
 const find = (id) => document.getElementById(id);
+const browserStore = window.communityStoreBrowser;
 const dialog = find("confirm");
-let tab = "installed";
+let tab = browserStore ? "catalog" : "installed";
 const searchTerms = {installed: "", catalog: ""};
 let sourceScope = "";
 let state;
@@ -590,16 +591,17 @@ function installedRow(row) {
 }
 
 function requestPackage(row) {
+  const command = browserStore ? "download" : "install";
+  const label = t(command === "download" ? "browser_download_zip" : "install");
   const payload = {repo: row.repo};
   if (row.assets.length === 1) {
-    send("install", {...payload, asset: row.assets[0].name});
+    send(command, {...payload, asset: row.assets[0].name});
     return;
   }
-  const description = [
+  const description = browserStore ? t("select_release_file") : [
     t("select_release_file"), t("install_repository", {repo: row.repo}), t("install_effects"),
   ].join(" ");
-  ask(`${row.name} ${row.tag}`, description,
-    t("install"), "install", payload, row.assets);
+  ask(`${row.name} ${row.tag}`, description, label, command, payload, row.assets);
 }
 
 function marketRow(row) {
@@ -636,7 +638,7 @@ function marketRow(row) {
   } else if (row.matches.length) {
     bar.append(node("span", "installed-label", "✓ " + t("installed")));
   } else if (row.available && row.assets.length) {
-    action = button(t("install"), "card-install", () => requestPackage(row), state.pending);
+    action = button(t(browserStore ? "browser_download_zip" : "install"), "card-install", () => requestPackage(row), state.pending);
   }
   if (action) {
     action.setAttribute("aria-label", t("action_for_addin", {action: action.textContent, name: row.name}));
@@ -1119,7 +1121,8 @@ function sources() {
     const label = node("div", "source-identity");
     label.append(externalLink(source.name, `https://github.com/${encodeURIComponent(source.name)}`));
     const count = t("installed_count", {count: source.count});
-    label.append(node("span", "meta", t("provided_addins", {count: source.provided}) + " · " + count));
+    const provided = t("provided_addins", {count: source.provided});
+    label.append(node("span", "meta", browserStore ? provided : provided + " · " + count));
     if (source.hidden) label.append(node("span", "meta", t("source_hidden")));
     if (source.error) label.append(node("span", "meta source-error", source.error));
     const record = source.avatar ? artworkFor(source, "avatar") : null;
@@ -1269,7 +1272,8 @@ function render() {
   find("store-update-disabled").hidden = !state.storeUpdateDisabled;
   find("check").setAttribute("aria-disabled", String(Boolean(state.checking || rateLimit)));
   find("check").toggleAttribute("data-checking", Boolean(state.checking));
-  const checkLabel = t(state.checking ? "checking" : tab === "installed" ? "check_updates" : "check_releases");
+  const checkLabel = t(state.checking ? "checking" : browserStore ? "browser_refresh"
+    : tab === "installed" ? "check_updates" : "check_releases");
   find("check").setAttribute("aria-label", checkLabel);
   find("check").title = rateLimit || checkLabel;
   find("checked").textContent = state.checked
@@ -1371,6 +1375,7 @@ async function readState(response) {
 }
 
 async function request(name, payload) {
+  if (browserStore) return browserStore.request(name, JSON.parse(payload));
   if (!window.adsk?.fusionSendData) return false;
   submitting = true;
   if (name !== "state" && name !== "dismissGuide") showNotice("");
@@ -1444,7 +1449,10 @@ document.addEventListener("keydown", (event) => {
     find("search").select();
     return;
   }
-  if (event.key === "Escape" && detail) closeDetails();
+  if (event.key === "Escape" && detail) {
+    if (browserStore) browserStore.closeEntry();
+    else closeDetails();
+  }
 });
 find("search").addEventListener("input", (event) => {
   searchTerms[tab] = event.target.value;
@@ -1457,8 +1465,8 @@ find("check").addEventListener("click", (event) => {
 find("notice-dismiss").addEventListener("click", () => {
   dismissNotice();
   const control = find("toolbar").hidden
-    ? document.querySelector('#tabs [aria-pressed="true"]') : find("check");
-  control.focus({preventScroll: true});
+    ? document.querySelector(browserStore ? "#detail .back" : '#tabs [aria-pressed="true"]') : find("check");
+  control?.focus({preventScroll: true});
 });
 for (const event of ["focusin", "pointerenter"]) {
   find("notice").addEventListener(event, () => clearTimeout(noticeTimer));
@@ -1587,12 +1595,13 @@ const startupMessages = {
 };
 const [connecting, connectionError, renderError] = startupMessages[navigator.language.toLowerCase().split("-")[0]] || startupMessages.en;
 startup.textContent = connecting;
-const bridge = setInterval(async () => {
+const bridge = !browserStore && setInterval(async () => {
   if (!startup.hidden) await refreshState();
   if (startup.hidden) clearInterval(bridge);
 }, 250);
-const startupTimeout = setTimeout(() => {
+const startupTimeout = !browserStore && setTimeout(() => {
   clearInterval(bridge);
   if (!startup.hidden) startup.textContent = connectionError;
 }, 5000);
-window.addEventListener("focus", refreshState);
+if (browserStore) browserStore.start();
+else window.addEventListener("focus", refreshState);

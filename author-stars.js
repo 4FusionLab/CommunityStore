@@ -42,6 +42,8 @@ const catalogAuthorStars = {
   "blademonkey": 11,
   "buho29": 1,
   "Chry113": 3,
+  "cyryllo": 0,
+  "FlashbioFTC": 0,
   "gworkshopapps": 4,
   "HookyMaster": 8,
   "ImmersiveEndo": 0,
@@ -49,13 +51,17 @@ const catalogAuthorStars = {
   "jkkicks": 18,
   "Le0Michine": 1191,
   "loic-daigle": 1,
+  "lukaszmusiol-dot": 0,
   "macifoxispurple": 13,
   "reerooryu": 2,
+  "Rhylanscript": 2,
   "RobotsMadeSimple": 3,
+  "Roxy-DD": 0,
+  "slim-gears": 1,
   "tapnair": 217,
   "unlucio": 2,
   "vfurman-gh": 0,
   "zommarin": 0,
   "zyeborm": 0
 };
-const catalogAddinCount = 93;
+const catalogAddinCount = 101;

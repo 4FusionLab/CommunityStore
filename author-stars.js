@@ -40,12 +40,17 @@ const catalogAuthorStars = {
   "arashsajjadi": 0,
   "bkgravely": 0,
   "blademonkey": 11,
+  "gworkshopapps": 4,
+  "HookyMaster": 8,
   "jkkicks": 18,
+  "Le0Michine": 1191,
   "loic-daigle": 1,
+  "macifoxispurple": 13,
   "reerooryu": 2,
+  "RobotsMadeSimple": 3,
   "tapnair": 217,
   "unlucio": 2,
   "zommarin": 0,
   "zyeborm": 0
 };
-const catalogAddinCount = 78;
+const catalogAddinCount = 87;

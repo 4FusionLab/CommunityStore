@@ -61,7 +61,8 @@ const catalogAuthorStars = {
   "tapnair": 217,
   "unlucio": 2,
   "vfurman-gh": 0,
+  "Yutao-Jin": 1,
   "zommarin": 0,
   "zyeborm": 0
 };
-const catalogAddinCount = 101;
+const catalogAddinCount = 103;

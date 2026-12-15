@@ -1,0 +1,45 @@
+# FusionTouchpad
+
+Windows Precision Touchpad navigation for Autodesk Fusion. Version **0.3.4**.
+
+- Pan and pinch-zoom together.
+- Orbit stays orbit-only, including when a modifier is held.
+- Configurable two- and three-finger gestures.
+- Physical keyboard modifier detection prevents a fast pinch from accidentally switching to Orbit.
+
+## Install
+
+1. Download this repository with **Code → Download ZIP** and extract it.
+2. In Fusion, press **Shift+S**, open **Add-Ins**, choose **+ / Add**, and select the inner `FusionTouchpad` folder containing `FusionTouchpad.py`.
+3. Run **FusionTouchpad**. After an update, **Stop → Run** the add-in.
+
+Requires Windows, Autodesk Fusion, and a readable Precision Touchpad. Keep the extracted folder in a writable location.
+
+## Controls
+
+The included configuration uses:
+
+| Gesture | Action |
+| --- | --- |
+| Two-finger slide | Pan |
+| Two-finger pinch | Zoom while panning |
+| Ctrl + two-finger slide | Orbit only |
+| Three-finger slide | Orbit |
+| Ctrl + three-finger slide | Pan |
+
+Change these in **Utilities → Add-Ins → Touchpad Settings**. Set Windows three-finger swipes to **Nothing** if they switch applications.
+
+Pan sensitivity is **18 pixels/mm**; edit `config.json` while the add-in is stopped to adjust it. **Escape** temporarily suspends capture. Stop the add-in to restore Fusion's previous gesture preference.
+
+## Development
+
+The prebuilt x64 helper is included. Rebuild it using `build.ps1` on Windows. Run tests from the repository root:
+
+```powershell
+python -m unittest discover -s FusionTouchpad/tests -v
+.\FusionTouchpad\FusionTouchpadHelper-0.3.4.exe --self-test
+```
+
+Experimental: navigation pauses during modeling commands. Orbit uses custom surface picking and camera math; it does not reproduce Fusion's native green pivot marker.
+
+MIT licensed.

@@ -1,0 +1,23 @@
+# FusionToBambu
+
+A Windows Autodesk Fusion add-in that sends a selected solid body or component to **Bambu Studio** as a STEP file. Version **1.1.5**.
+
+## Install
+
+1. Download this repository with **Code → Download ZIP** and extract it.
+2. Copy the inner `FusionToBambu` folder into `%APPDATA%\Autodesk\Autodesk Fusion 360\API\AddIns\`.
+3. In Fusion, press **Shift+S**, open **Add-Ins**, select **FusionToBambu**, and click **Run**.
+
+Requires Autodesk Fusion and Bambu Studio on Windows.
+
+## Use
+
+Select one solid body, component, or occurrence, then choose **Send to Bambu Studio** from the **ADD-INS** panel or the right-click menu. The add-in exports a timestamped STEP file and opens it in Bambu Studio, reusing an existing Bambu window when available.
+
+Use **FusionToBambu Configure** to choose the Bambu executable, export folder, and whether to keep exported files. **Open STEP Export Folder** opens the output location.
+
+Mesh bodies must first be converted to solid BRep bodies. This add-in imports the model into Bambu Studio; it does not start a print. Bambu Studio may ask you to confirm STEP import settings.
+
+See [the detailed guide](FusionToBambu/README.md) for update instructions and handoff behavior. Local `settings.json` is excluded from version control.
+
+MIT licensed.

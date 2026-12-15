@@ -6,6 +6,9 @@ on:
     branches: [main]
     paths:
       - docs/pages/**
+      - CommunityStore/ui/**
+      - CommunityStore/locales/**
+      - scripts/build_pages.py
       - scripts/publish_pages_snapshot.sh
       - .github/workflows/pages.yml
 
@@ -23,11 +26,16 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
       - name: Publish the static site revision
         run: |
-          test -s docs/pages/index.html
-          test -s docs/pages/ru/index.html
-          bash scripts/publish_pages_snapshot.sh site docs/pages
+          python scripts/build_pages.py --output "$RUNNER_TEMP/website"
+          test -s "$RUNNER_TEMP/website/index.html"
+          test -s "$RUNNER_TEMP/website/ru/index.html"
+          test -s "$RUNNER_TEMP/website/marketplace/index.html"
+          bash scripts/publish_pages_snapshot.sh site "$RUNNER_TEMP/website"
 
   deploy:
     needs: website

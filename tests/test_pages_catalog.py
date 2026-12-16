@@ -28,6 +28,91 @@ class CatalogBuildTests(unittest.TestCase):
         self.assertTrue(all(call.kwargs == {"index_downloads": True} for call in history.call_args_list))
         sleep.assert_called_once_with(21)
 
+    def test_transient_api_failure_retries_with_backoff(self):
+        from scripts import build_catalog
+
+        api = build_catalog.releases
+        source = {"repo": "Org/Tool", "stars": 2}
+        release = {"tag": "v1.0.0", "assets": [], "download_count": 5}
+        with (patch.object(api, "public_repositories", return_value=[source]),
+              patch.object(api, "history", return_value=[release]),
+              patch.object(api, "latest_option", return_value=release),
+              patch.object(api, "describe_release", side_effect=[
+                  TimeoutError("timed out"), HTTPError("", 503, "", {}, None),
+                  {"isAddin": True}]) as describe,
+              patch.object(build_catalog.time, "sleep") as sleep,
+              patch("builtins.print") as log):
+            catalogs, count, stars = build_catalog.build_catalog(["Org"])
+        self.assertEqual((count, stars), (1, {"Org": 2}))
+        self.assertEqual(describe.call_count, 3)
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [1, 2])
+        self.assertIn("Org/Tool@v1.0.0", str(log.call_args_list))
+        for target in build_catalog.TARGETS:
+            self.assertEqual(len(catalogs[target]["Org"]), 1)
+
+    def test_exhausted_transient_failure_restores_only_failed_repo(self):
+        from scripts import build_catalog
+
+        api = build_catalog.releases
+        old = {"source": {"repo": "Org/Stale", "stars": 3},
+               "release": {"tag": "v1"}}
+        previous = {target: {"org": [old]} for target in build_catalog.TARGETS}
+        sources = [{"repo": "Org/Stale", "stars": 5}, {"repo": "Org/Fresh", "stars": 7}]
+        release = {"tag": "v2", "assets": [], "download_count": 2}
+        stale = set()
+
+        def history(repo, **kwargs):
+            if repo.endswith("/Stale"):
+                raise TimeoutError("timed out")
+            return [release]
+
+        with (patch.object(api, "public_repositories", return_value=sources),
+              patch.object(api, "history", side_effect=history) as get,
+              patch.object(api, "latest_option", return_value=release),
+              patch.object(api, "describe_release", return_value={"isAddin": True}),
+              patch.object(build_catalog.time, "sleep") as sleep,
+              patch("builtins.print")):
+            catalogs, count, stars = build_catalog.build_catalog(
+                ["Org"], previous=previous, stale_repos=stale)
+        self.assertEqual((count, stars), (2, {"Org": 10}))
+        self.assertEqual(stale, {"org/stale"})
+        self.assertEqual(get.call_count, 5)
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [1, 2, 4])
+        for target in build_catalog.TARGETS:
+            self.assertEqual(catalogs[target]["Org"][0], old)
+            self.assertEqual(catalogs[target]["Org"][1]["release"]["tag"], "v2")
+
+    def test_transient_failure_without_previous_snapshot_aborts(self):
+        from scripts import build_catalog
+
+        api = build_catalog.releases
+        with (patch.object(api, "public_repositories", side_effect=TimeoutError) as get,
+              patch.object(build_catalog.time, "sleep"),
+              patch("builtins.print"),
+              self.assertRaises(TimeoutError)):
+            build_catalog.build_catalog(["Org"])
+        self.assertEqual(get.call_count, 4)
+
+    def test_stale_artwork_copies_only_referenced_files(self):
+        from scripts import build_catalog
+
+        filename = "a" * 64 + ".png"
+        row = {"source": {"repo": "Org/Tool"},
+               "release": {"tag": "v1", "artwork": {"en": {"icon": filename}}}}
+        catalogs = {target: {"Org": [row]} for target in build_catalog.TARGETS}
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            old = root / "old"
+            old.mkdir()
+            (old / filename).write_bytes(b"image")
+            (old / ("b" * 64 + ".png")).write_bytes(b"unused")
+            with patch.object(build_catalog.PublishedArtwork, "localized") as localized:
+                build_catalog.publish_artwork(catalogs, root / "new", previous_artwork=old,
+                                              stale_repos={"org/tool"})
+            localized.assert_not_called()
+            self.assertEqual(list((root / "new").iterdir()), [root / "new" / filename])
+            self.assertEqual((root / "new" / filename).read_bytes(), b"image")
+
     def test_owner_listing_resumes_on_the_limited_page(self):
         from scripts import build_catalog
 
@@ -98,6 +183,7 @@ class CatalogBuildTests(unittest.TestCase):
             with (self.subTest(status=status),
                   patch.object(build_catalog.releases, "public_repositories",
                                side_effect=HTTPError("", status, "", {}, None)),
+                  patch.object(build_catalog.time, "sleep"),
                   self.assertRaises(HTTPError) as error):
                 build_catalog.build_catalog(["Org"])
             self.assertEqual(error.exception.code, status)

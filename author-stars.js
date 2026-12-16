@@ -22,7 +22,7 @@ const catalogAuthorStars = {
   "rkeniger": 3,
   "Sotilrac1": 0,
   "Stastyle": 0,
-  "syedmujahid7040": 1,
+  "syedmujahid7040": 2,
   "tomerbek": 2,
   "TUNA-THE-FIRST": 1,
   "inspace9018": 8,

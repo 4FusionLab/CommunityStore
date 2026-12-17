@@ -49,7 +49,7 @@ const catalogAuthorStars = {
   "ImmersiveEndo": 0,
   "itCarl": 0,
   "jkkicks": 18,
-  "Le0Michine": 1191,
+  "Le0Michine": 1190,
   "loic-daigle": 1,
   "lukaszmusiol-dot": 0,
   "macifoxispurple": 13,

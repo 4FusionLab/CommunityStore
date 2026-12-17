@@ -58,7 +58,7 @@ const catalogAuthorStars = {
   "RobotsMadeSimple": 3,
   "Roxy-DD": 0,
   "slim-gears": 1,
-  "tapnair": 217,
+  "tapnair": 218,
   "unlucio": 2,
   "vfurman-gh": 0,
   "Yutao-Jin": 1,

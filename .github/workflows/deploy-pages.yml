@@ -13,15 +13,11 @@ permissions:
   id-token: write
 
 jobs:
-  deploy:
+  prepare:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    concurrency:
-      group: community-store-pages-deployment
-      cancel-in-progress: false
-    environment:
-      name: github-pages
-      url: ${{ steps.publish.outputs.page_url }}
+    outputs:
+      ready: ${{ steps.sources.outputs.ready }}
     steps:
       - name: Check both publication sources exist
         id: sources
@@ -60,7 +56,36 @@ jobs:
         uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
           path: ${{ runner.temp }}/pages
+
+  deploy:
+    needs: prepare
+    if: needs.prepare.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: community-store-pages-deployment
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url || steps.publish_retry_1.outputs.page_url || steps.publish_retry_2.outputs.page_url }}
+    steps:
+      - name: Allow uploaded artifact to propagate
+        run: sleep 20
       - name: Publish Pages
-        if: steps.sources.outputs.ready == 'true'
         id: publish
+        continue-on-error: true
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
+      - name: Wait before first retry
+        if: steps.publish.outcome == 'failure'
+        run: sleep 30
+      - name: Publish Pages (retry 1)
+        if: steps.publish.outcome == 'failure'
+        id: publish_retry_1
+        continue-on-error: true
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
+      - name: Wait before final retry
+        if: steps.publish_retry_1.outcome == 'failure'
+        run: sleep 60
+      - name: Publish Pages (retry 2)
+        if: steps.publish_retry_1.outcome == 'failure'
+        id: publish_retry_2
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4

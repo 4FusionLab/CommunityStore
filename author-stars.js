@@ -27,7 +27,7 @@ const catalogAuthorStars = {
   "TUNA-THE-FIRST": 1,
   "inspace9018": 8,
   "makepartsnow": 0,
-  "edjohnson100": 7,
+  "edjohnson100": 8,
   "cad-lifeboat": 8,
   "zcohen-nerd": 18,
   "mrmees": 0,

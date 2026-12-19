@@ -21,11 +21,13 @@ Unlike mesh-based generative 3D tools that produce uneditable STL/OBJ blobs, Vib
 ## ✨ Key Features
 
 * **Chat to Refine**: A docked chat panel keeps the whole conversation. Ask for a part, then say what to change ("make the flange thicker") and the model updates the same design.
-* **Regenerate in Place**: Each chat owns one timeline group. A new version replaces the previous one in a single undoable step, and if the rebuild fails, Fusion rolls it back so your previous version stays.
-* **Versions, JSON and Parameters at Hand**: Restore any earlier version, view, edit, or save a version's JSON (`.vshaper` / `.json`), insert saved designs via **Insert → Insert VibeShaper Design…**, or tweak a parameter right in the panel without asking the model.
-* **Two-Way Sync & Import**: Make manual edits in Fusion 360 (parameters, sketches, feature dimensions, or new timeline features) and click **Sync** to pull them back into your JSON DSL deterministically—or right-click any existing Fusion component to import it directly into VibeShaper.
-* **Visual Review**: Click **Review** on the active version with any vision-capable model to capture 4 viewport angles and automatically spot and fix geometric defects.
-* **Built-In MCP Server**: Expose Fusion 360 design inspection, viewport capture, parametric DSL building, BOM, sync, and import over a local MCP endpoint (`http://127.0.0.1:18765/mcp`) for external coding agents such as Antigravity, Claude Code, and Cursor.
+* **Incremental Delta Updates**: Each chat tracks a build manifest of its timeline groups and features. Parameter tweaks, in-place feature edits, and per-component assembly changes update only what actually changed instead of rebuilding untouched parts, falling back cleanly to a full atomic rollback-protected rebuild when needed.
+* **Nested Assemblies, Motion Joints & Modular Includes**: Compose multi-part designs and nested sub-assemblies across modular JSON files (`"include"` with relative paths and parameter overrides), ground base parts, and connect moving mechanisms with native Fusion joints (`rigid`, `rigid_group`, `revolute`, `slider`, `cylindrical`, `pin_slot`, `planar`, `ball`).
+* **Materials & Visual Finishes**: Assign physical Fusion materials (`Aluminum 6061`, `Brass`, `Steel`, `PETG`, `PLA`, etc.) and custom color/appearance overrides at the design, component, instance, or feature level.
+* **Versions, JSON and Parameters at Hand**: Restore any earlier version, open, view, edit, or save a version's JSON (`.vshaper` / `.json`), insert saved designs via **Insert → Insert VibeShaper Design…**, or tweak a parameter right in the panel without asking the model.
+* **Two-Way Sync & Import**: Make manual edits in Fusion 360 (parameters, sketches, feature dimensions, joints, or new timeline features) and click **Sync** to pull them back into your JSON DSL deterministically—or right-click any existing Fusion component to import it directly into VibeShaper.
+* **Visual Review & CT-Like Section Views**: Click **Review** on the active version with any vision-capable model to capture auto-fitted viewport angles, custom rotations, or multi-slice cutaway section views and automatically spot and fix geometric defects.
+* **Built-In MCP Server**: Expose Fusion 360 design inspection, viewport capture (with rotations & section slices), document-pinned parametric DSL building, BOM, sync, and import over a local MCP endpoint (`http://127.0.0.1:18765/mcp`) for external coding agents such as Antigravity, Claude Code, and Cursor.
 * **Chats Saved in Your Design**: Conversations are stored inside the Fusion document, so you can reopen a file later and keep refining it.
 * **Real Parametric B-Rep History**: Builds native Fusion 360 features organized in clean timeline groups.
 * **Fully Constrained Sketches**: Sketches evaluate to fully constrained (black curves, padlock icon in browser tree) with automated geometric constraints and driving dimensions.
@@ -336,7 +338,8 @@ Timeline operations live under `features/` (and sketch entity types under `featu
            ...                               # build in Fusion via ctx (sketches, features, root, ex, cm)
    ```
 2. To add a new sketch entity type, drop a `BaseEntity` subclass (`features/entities/base.py`) into `features/entities/` defining `type`, `order`, `required`, `prompt`, `schema`, `validate()`, and `draw()`.
-3. VibeShaper discovers both automatically and updates `dsl.JSON_SCHEMA` and the LLM system prompt live.
+3. To add a new assembly joint type, drop a `BaseJoint` subclass (`joints/base.py`) into `joints/` defining `type`, `order`, `prompt`, `schema`, `validate()`, `execute()`, `apply_motion()`, `sync()`, and `extract()`.
+4. VibeShaper discovers features, sketch entities, and joints automatically and updates `dsl.JSON_SCHEMA`, reverse sync/import, incremental delta updates, and the LLM system prompt live.
 
 ---
 

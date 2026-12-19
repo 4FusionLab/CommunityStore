@@ -1,6 +1,6 @@
 const catalogAuthorStars = {
   "4FusionLab": 33,
-  "fusion2van": 69,
+  "fusion2van": 70,
   "Artem-Viveritsa": 0,
   "dwragon": 6,
   "thomasa88": 354,

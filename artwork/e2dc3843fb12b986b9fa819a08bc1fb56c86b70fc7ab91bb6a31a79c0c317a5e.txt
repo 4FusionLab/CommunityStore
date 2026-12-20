@@ -131,10 +131,17 @@ VibeShaper keeps your settings (including API keys) and its logs in your user fo
 1. Obtain an API key from the [Anthropic Console](https://console.anthropic.com).
 2. Open **Settings → Anthropic Claude** and paste your **Anthropic API key** (or export `ANTHROPIC_API_KEY`).
 
-### Connecting External Agents via MCP
-VibeShaper includes a built-in Model Context Protocol (MCP) server (`services/mcp.py`) that runs on `http://127.0.0.1:18765/mcp` whenever Fusion 360 loads the add-in (even when the VibeShaper panel is closed). Configure or toggle it under **Settings → Services → MCP Server**.
+### Connecting External Agents via MCP (Antigravity, Claude Code, Cursor)
+VibeShaper includes a built-in Model Context Protocol (MCP) server (`services/mcp.py`) that runs on `http://127.0.0.1:18765/mcp` whenever Fusion 360 loads the add-in (even when the VibeShaper panel is closed).
 
-* **Streamable HTTP clients (Antigravity, Claude Code, Cursor):**
+**Prerequisites:** Install and run the VibeShaper add-in in Autodesk Fusion 360 (see **Installation** above) and ensure **Settings → Services → MCP Server** is enabled (on by default).
+
+* **Install as an Antigravity Plugin:**
+  ```bash
+  agy plugin install https://github.com/slim-gears/vibeshaper
+  ```
+  This bundles the `vibeshaper-fusion360` MCP server (`mcp_config.json`) and the `vibeshaper-dsl` skill (`skills/vibeshaper-dsl/SKILL.md`).
+* **Manual Streamable HTTP clients (Claude Code, Cursor, or custom configs):**
   Point your MCP config (`mcp_config.json` / `.mcp.json`) at:
   ```json
   {
@@ -146,7 +153,7 @@ VibeShaper includes a built-in Model Context Protocol (MCP) server (`services/mc
   }
   ```
 * **Stdio-only MCP clients:** Run `python services/mcp.py` as a stdio bridge to the running Fusion 360 add-in.
-* **Plugin bundle:** The repository ships ready-to-use manifests (`plugin.json`, `.claude-plugin/plugin.json`, `mcp_config.json`, `.mcp.json`) together with the `vibeshaper-dsl` skill (`skills/vibeshaper-dsl/SKILL.md`).
+* **Bundled plugin manifests:** Ships `plugin.json` (Antigravity), `.claude-plugin/plugin.json` (Claude Code), `mcp_config.json`, `.mcp.json`, and `skills/vibeshaper-dsl/SKILL.md`.
 
 ---
 

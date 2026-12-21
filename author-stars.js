@@ -45,7 +45,7 @@ const catalogAuthorStars = {
   "cyryllo": 0,
   "FlashbioFTC": 0,
   "gworkshopapps": 4,
-  "HookyMaster": 8,
+  "HookyMaster": 9,
   "ImmersiveEndo": 0,
   "itCarl": 0,
   "jkkicks": 18,

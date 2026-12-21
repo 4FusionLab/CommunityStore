@@ -7,7 +7,7 @@ const catalogAuthorStars = {
   "Botrops1": 32,
   "AndreasOKircher": 6,
   "rambros3d": 8,
-  "ACDC4Robot": 128,
+  "ACDC4Robot": 129,
   "906grown": 0,
   "barisegemenbas": 0,
   "ContinenteCNC": 10,

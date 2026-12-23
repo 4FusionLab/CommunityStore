@@ -7,7 +7,11 @@
 <p align="center"><img src="assets/paramood-icon.png" alt="Paramood — Sage with parameter sliders" width="160"></p>
 
 <p align="center">
+  <strong>English</strong> ·
   <a href="README.ru.md">Русский</a> ·
+  <a href="README.de.md">Deutsch</a> ·
+  <a href="README.fr.md">Français</a> ·
+  <a href="README.zh.md">简体中文</a> ·
   <a href="https://github.com/4FusionLab/Paramood/releases">Download</a> ·
   <a href="https://github.com/4FusionLab/Paramood/issues">Issues & feedback</a>
 </p>
@@ -37,30 +41,34 @@ The header shows the current design, its length units, and the active variant. S
 
 The Hybrid palette keeps the parameter tree and expression input together. IntelliSense suggests model parameters as you type, while the calculator evaluates expressions using their current values:
 
-<p align="center"><img src="assets/screenshots/v2-review/palette-intellisense.jpg" alt="Paramood 2.0 palette with a parameter completion and calculator result" width="360"></p>
+<p align="center"><img src="assets/screenshots/2.5.0/palette-intellisense.jpg" alt="Paramood palette with a parameter completion and calculator result" width="360"></p>
 
-In a wide palette, the calculator view places the input and result next to the parameter tree:
+In a palette at least 640 px wide, **Calculator** and **Parameter list** place the input and results on the left and the independently scrolling tree on the right. Both columns align at the top.
 
-![Paramood 2.0 wide palette with calculator and parameter tree side by side](assets/screenshots/v2-review/palette-wide.jpg)
+![Paramood wide palette with calculator and parameter tree side by side](assets/screenshots/2.5.0/palette-wide.jpg)
 
 Enter several assignments to review their current and proposed values before applying them. This preview proposes changes to the Compact variant; no values have been applied:
 
-<p align="center"><img src="assets/screenshots/v2-review/palette-preview.jpg" alt="Paramood 2.0 preview of two parameter changes before applying" width="360"></p>
+<p align="center"><img src="assets/screenshots/2.5.0/palette-preview.jpg" alt="Paramood preview of two parameter changes before applying" width="360"></p>
 
 Switch saved variants from the header, or open the table to compare and edit configured parameter expressions and supported feature states. **Compact** has a tray width of 120 mm; scroll horizontally to reach further columns:
 
 <p align="center">
-  <img src="assets/screenshots/v2-review/palette-variants.jpg" alt="Paramood 2.0 variant selector" width="360">
-  <img src="assets/screenshots/v2-review/palette-variant-table.jpg" alt="Paramood 2.0 variant table showing Compact dimensions" width="360">
+  <img src="assets/screenshots/2.5.0/palette-variants.jpg" alt="Paramood variant selector" width="360">
+  <img src="assets/screenshots/2.5.0/palette-variant-table.jpg" alt="Paramood variant table showing Compact dimensions" width="360">
 </p>
 
-The Compact configuration of the Cedar & Sage example model:
+The Compact configuration of the Cedar & Sage example model. [Compare the variant labels on the model](docs/DEMO_V2.md#variant-labels).
 
-![Cedar & Sage Compact model in Fusion](assets/screenshots/v2-review/compact.png)
+![Cedar & Sage with the Compact wall label beside the caption.variant cells in Fusion](assets/screenshots/2.5.0/palette-variant-table-caption.jpg)
 
-Screenshots show Paramood 2.0 running in Fusion on macOS.
+The palette opens at 425 px wide and keeps its size when reopened. Open **Settings** with the gear to choose one of five background presets, set the tint, select the language or theme, and configure the status bar. New installations start with **High transparency**.
 
-## Paramood 2.0 capabilities
+<p align="center"><img src="assets/screenshots/2.5.0/palette-settings.jpg" alt="Paramood Settings showing the palette background and status-bar controls" width="425"></p>
+
+These interface captures show the installed Paramood palette in Fusion on macOS.
+
+## Features
 
 Download the latest [Paramood release](https://github.com/4FusionLab/Paramood/releases/latest) from GitHub Releases.
 
@@ -71,7 +79,9 @@ Download the latest [Paramood release](https://github.com/4FusionLab/Paramood/re
 | **IntelliSense** | CodeMirror completion for parameters, virtual paths, all 26 Fusion functions and four constants; nested Signature Help, active arguments, and conservative diagnostics. [Expression reference](docs/EXPRESSION_REFERENCE.md). |
 | **Parameter browser** | Browse model parameters by assembly, nested component and creating operation in Timeline order. Search names, paths, expressions and comments in both parameter trees while preserving editor focus and prior scroll. |
 | **Inline editing** | Click a value to edit with IntelliSense. Press **Enter** to validate and apply or **Escape** to cancel. |
-| **Naming and dependencies** | Click an editable parameter name to rename it, or drag the name into an existing virtual group. Rename or drag a group to move its full subtree. A model value such as `20 (d_min)` shows its expression; driven sketch dimensions are displayed in parentheses and are read-only. |
+| **Naming and dependencies** | Click an editable parameter name to rename it. A group rename changes that level within its current parent. Drag parameters or groups to move them. A model value such as `20 (d_min)` shows its expression. Driven sketch dimensions are shown in parentheses and remain read-only. |
+| **Nested definitions** | Use **+** on a named user parameter or virtual group to create one or several child parameters. For example, `width=4 mm` under `box` creates `box_width`. |
+| **Palette settings** | Choose from five background presets, tint, light or dark colors, five languages, row density, startup view, and status-bar modes. |
 | **Find References** | Magnifying-glass search for direct and indirect parameter uses, drill-down through dependent parameters, and timeline selection. Dashed names mark verified unused user parameters. |
 | **Create while editing** | Enter a new name, `name=25`, or a supported equation such as `-name/5=50` in an editable value to create and link a new parameter. |
 | **Parameter removal** | Delete individual parameters from the list when Fusion permits it; failed or unsupported deletions return an error. |
@@ -140,7 +150,7 @@ remain global and are never enrolled automatically. **Free** keeps the current g
 parameter edits leave saved variants unchanged. The switcher keeps its existing interaction.
 
 Format 2 is stored separately in the model: old 1.x variants are preserved but are not read or migrated. Recreate them in the new table to use them in 2.0.
-The original Cedar & Sage 1.x example retains the old format; use the separate [2.0 example](docs/DEMO_V2_DRAFT.md) or recreate its variants.
+The original Cedar & Sage 1.x example retains the old format; use the separate [2.0 example](docs/DEMO_V2.md) or recreate its variants.
 See [Variants 2.0](docs/VARIANTS_V2.md) for workflow, verification and limitations.
 
 ## Create text parameters
@@ -193,9 +203,10 @@ The package declares support for both platforms, and automated checks run on bot
 ## Guides and release notes
 
 - [User guide](docs/USER_GUIDE.md): input, units, variants, text, and boundaries.
-- [Cedar & Sage 2.0 walkthrough](docs/DEMO_V2_DRAFT.md): a feeder model and variant examples.
+- [Fusion expression reference](docs/EXPRESSION_REFERENCE.md)
+- [Variant table](docs/VARIANTS_V2.md)
+- [Cedar & Sage 2.0 walkthrough](docs/DEMO_V2.md): a feeder model and variant examples.
 - [Published releases](https://github.com/4FusionLab/Paramood/releases): downloads and release notes.
-- [Product concept](docs/PRODUCT_CONCEPT.md) and [IntelliSense details](docs/INTELLISENSE.md).
 
 ## Build from source
 

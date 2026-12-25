@@ -32,13 +32,20 @@ More detail: [docs/how-it-works.md](docs/how-it-works.md).
 ## Install
 
 1. Install SolidCraft. The add-in needs `solidcraft-cli`, which comes with the app, and finds it
-   on its own. If it can't, it asks once. It is tested with SolidCraft 0.53, 0.54, 0.68 and 0.70, and still
+   on its own. If it can't, it asks once. It is tested with SolidCraft 0.53, 0.54, 0.68, 0.70 and 0.71, and still
    works with releases from before designs became `.sc` files (it then writes `.solidcraft`).
 2. Download `ExportToSolidCraft-<version>.zip` from the
    [latest release](https://github.com/gworkshopapps/fusion-to-solidcraft/releases/latest) and unzip it.
 3. In Fusion, press **Shift+S** and open the **Add-Ins** tab. Click **+** and pick the
    `ExportToSolidCraft` folder. Select it, click **Run**, and tick **Run on Startup** if you want
    it every time.
+
+### Update
+
+The add-in doesn't look for new versions itself. To update, download the new zip from the
+[latest release](https://github.com/gworkshopapps/fusion-to-solidcraft/releases/latest), replace your
+`ExportToSolidCraft` folder with the one in it, and restart Fusion. The version you have is shown in
+Fusion's Add-Ins list.
 
 ## Use
 
@@ -49,7 +56,8 @@ More detail: [docs/how-it-works.md](docs/how-it-works.md).
    result in SolidCraft, show the report, or show the folder. The report is saved beside the design
    as `<name>.report.txt`.
 
-Linked designs are exported as their own SolidCraft designs and linked the same way.
+Linked designs are exported as their own SolidCraft designs and linked the same way. The add-in
+asks first. With **No** they are left out, and the report says so.
 Fusion's window is busy while the export runs. Large designs take a few minutes, and **Cancel**
 stops the export. Your Fusion
 design is only read: the timeline is put back where it was and nothing is saved.
@@ -88,7 +96,7 @@ run goes on.
   rectangular patterns
 - Combine, shell, offset faces, copy/paste and cut/paste of bodies, move, scale, remove, and
   split body
-- Joints: the parts move where the joint puts them
+- Joints and captured positions: the parts move where they put them
 - Components, including components placed more than once
 - Hidden bodies and components
 - Appearances, as colour with metal or glass hints (textures don't carry over), and physical
@@ -104,7 +112,20 @@ features, sweeps along closed paths, delete face, base features, and sheet metal
 
 **Not carried over:** mesh bodies. The report names each one.
 
+## Known limits
+
+**After every export, check the number of parts and the sizes in SolidCraft.**
+
+- **Windows:** we have not tested the add-in on Windows ourselves. If something doesn't work there,
+  please [tell us](https://github.com/gworkshopapps/fusion-to-solidcraft/issues).
+- **What the check can miss:** it compares the volume and centre of mass of each body, not every
+  face. A final body counts as a match when its volume is within 0.2 % of Fusion's.
+- **Time limit:** when SolidCraft needs more than 10 minutes for a single command, the add-in stops
+  it and exports the design as geometry only. The report says so.
+
 ## Results
+
+These were measured with earlier versions of the add-in.
 
 - 65-step furniture design: all 65 steps keep their history, and every body matches Fusion at
   every step.

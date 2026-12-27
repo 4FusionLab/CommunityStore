@@ -21,6 +21,31 @@ ROOT = Path(__file__).resolve().parents[1]
 README_LANGUAGES = ("en", "ru", "fr", "de", "pt-BR", "zh-Hans")
 TARGETS = (("windows", "x64"), ("mac", "arm64"), ("mac", "x64"))
 MAX_QUOTA_WAIT = 65 * 60
+RETRY_DELAYS = (2, 5, 15, 30, 60)
+
+
+def retry_download(operation, *args, artwork=False, **kwargs):
+    """Retry transient reads without logging signed asset URLs or credentials."""
+    delays = iter(RETRY_DELAYS)
+    while True:
+        try:
+            return operation(*args, **kwargs)
+        except (OSError, HTTPException) as error:
+            reason = type(error).__name__
+            if isinstance(error, HTTPError):
+                error.close()
+                if artwork and error.code in (404, 410):
+                    return None
+                if not (500 <= error.code < 600 or error.code in (408, 429)
+                        or (artwork and error.code == 403)):
+                    raise
+                reason = f"HTTP {error.code}"
+            delay = next(delays, None)
+            if delay is None:
+                raise
+        name = getattr(operation, "__name__", "Download")
+        print(f"{name} failed ({reason}). Retrying in {delay} seconds.", flush=True)
+        time.sleep(delay)
 
 
 def build_catalog(owners, session=None):
@@ -30,7 +55,7 @@ def build_catalog(owners, session=None):
         nonlocal remaining_wait
         while True:
             try:
-                return operation(*args, **kwargs)
+                return retry_download(operation, *args, **kwargs)
             except releases.SessionEnded:
                 raise
             except releases.RateLimited:
@@ -118,23 +143,9 @@ class PublishedArtwork(media.ArtworkCache):
     def read(self, url, hosts, *, raster=False, revision="", ttl=media.RELEASE_TTL):
         key = (url, raster)
         if key not in self.downloads:
-            for attempt in range(3):
-                try:
-                    limit = media.IMAGE_LIMIT if raster else media.README_LIMIT
-                    response = media.fetch(url, hosts, limit, raster)
-                    self.downloads[key] = response[0] if response else None
-                    break
-                except HTTPError as error:
-                    error.close()
-                    if error.code in (404, 410):
-                        self.downloads[key] = None
-                        break
-                    if attempt == 2 or error.code < 500 and error.code not in (403, 429):
-                        raise
-                except (OSError, HTTPException):
-                    if attempt == 2:
-                        raise
-                time.sleep(2 ** attempt)
+            limit = media.IMAGE_LIMIT if raster else media.README_LIMIT
+            response = retry_download(media.fetch, url, hosts, limit, raster, artwork=True)
+            self.downloads[key] = response[0] if response else None
         return self.downloads[key]
 
     def publish(self, data, suffix):

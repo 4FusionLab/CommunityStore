@@ -91,6 +91,56 @@ class CatalogBuildTests(unittest.TestCase):
         self.assertIn("Absent", warning)
         self.assertIn("404", warning)
 
+    def test_release_timeout_retries_only_the_current_description(self):
+        from scripts import build_catalog
+
+        api = build_catalog.releases
+        release = {"tag": "v1", "assets": [], "download_count": 1}
+        with (patch.object(api, "public_repositories", return_value=[{"repo": "Org/A", "stars": 1}]),
+              patch.object(api, "history", return_value=[release]) as history,
+              patch.object(api, "latest_option", return_value=release),
+              patch.object(api, "describe_release", side_effect=[
+                  HTTPError("", 504, "", {}, None), TimeoutError(), {"isAddin": True}]) as describe,
+              patch.object(build_catalog.time, "sleep") as sleep):
+            catalogs, count, _ = build_catalog.build_catalog(["Org"])
+        history.assert_called_once()
+        self.assertEqual(describe.call_count, 3)
+        self.assertEqual([item.args[0] for item in sleep.call_args_list], [2, 5])
+        self.assertEqual(count, 1)
+        for owners in catalogs.values():
+            self.assertEqual(len(owners["Org"]), 1)
+
+    def test_readme_recovers_after_three_503s_and_caches_result(self):
+        from scripts import build_catalog
+
+        publisher = build_catalog.PublishedArtwork(None)
+        failures = [HTTPError("", 503, "", {}, None) for _ in range(3)]
+        with (patch.object(build_catalog.media, "fetch", side_effect=[*failures, (b"README", {})]) as get,
+              patch.object(build_catalog.time, "sleep") as sleep):
+            for _ in range(2):
+                self.assertEqual(publisher.read("README.md", set()), b"README")
+        self.assertEqual(get.call_count, 4)
+        self.assertEqual([item.args[0] for item in sleep.call_args_list], [2, 5, 15])
+
+    def test_missing_artwork_is_cached_but_exhausted_retries_are_not(self):
+        from scripts import build_catalog
+
+        publisher = build_catalog.PublishedArtwork(None)
+        with (patch.object(build_catalog.time, "sleep") as sleep,
+              patch.object(build_catalog.media, "fetch", side_effect=HTTPError("", 404, "", {}, None)) as get):
+            for _ in range(2):
+                self.assertIsNone(publisher.read("missing.png", set(), raster=True))
+            get.assert_called_once()
+            sleep.assert_not_called()
+
+            get.side_effect = HTTPError("", 503, "", {}, None)
+            with self.assertRaises(HTTPError):
+                publisher.read("README.md", set())
+            self.assertEqual(sleep.call_count, len(build_catalog.RETRY_DELAYS))
+            get.side_effect = None
+            get.return_value = (b"Recovered", "")
+            self.assertEqual(publisher.read("README.md", set()), b"Recovered")
+
     def test_owner_listing_does_not_hide_other_http_errors(self):
         from scripts import build_catalog
 
@@ -98,8 +148,11 @@ class CatalogBuildTests(unittest.TestCase):
             with (self.subTest(status=status),
                   patch.object(build_catalog.releases, "public_repositories",
                                side_effect=HTTPError("", status, "", {}, None)),
+                  patch.object(build_catalog.time, "sleep") as sleep,
                   self.assertRaises(HTTPError) as error):
                 build_catalog.build_catalog(["Org"])
+            expected = build_catalog.RETRY_DELAYS if status == 500 else ()
+            self.assertEqual(tuple(item.args[0] for item in sleep.call_args_list), expected)
             self.assertEqual(error.exception.code, status)
 
     def test_all_owner_404s_abort_instead_of_publishing_empty_catalog(self):

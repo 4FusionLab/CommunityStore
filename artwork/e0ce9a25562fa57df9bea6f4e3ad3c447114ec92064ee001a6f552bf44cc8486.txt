@@ -141,7 +141,13 @@ VibeShaper includes a built-in Model Context Protocol (MCP) server (`services/mc
   agy plugin install https://github.com/slim-gears/vibeshaper
   ```
   This bundles the `vibeshaper-fusion360` MCP server (`mcp_config.json`) and the `vibeshaper-dsl` skill (`skills/vibeshaper-dsl/SKILL.md`).
-* **Manual Streamable HTTP clients (Claude Code, Cursor, or custom configs):**
+* **Install as a Claude Code Plugin:**
+  ```bash
+  claude plugin marketplace add slim-gears/vibeshaper
+  claude plugin install vibeshaper@slim-gears
+  ```
+  This bundles the `vibeshaper-fusion360` MCP server (`.mcp.json`) and the `vibeshaper-dsl` skill (`skills/vibeshaper-dsl/SKILL.md`).
+* **Manual Streamable HTTP clients (Cursor or custom configs):**
   Point your MCP config (`mcp_config.json` / `.mcp.json`) at:
   ```json
   {

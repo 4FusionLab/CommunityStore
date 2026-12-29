@@ -39,7 +39,7 @@ const catalogAuthorStars = {
   "ankycheng": 0,
   "arashsajjadi": 0,
   "bkgravely": 0,
-  "blademonkey": 11,
+  "blademonkey": 10,
   "buho29": 1,
   "Chry113": 3,
   "cyryllo": 0,

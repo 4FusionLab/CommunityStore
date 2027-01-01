@@ -16,7 +16,7 @@ const catalogAuthorStars = {
   "jtcressy": 0,
   "martinhansdk": 15,
   "MatRanc": 4,
-  "nofuturekid": 3,
+  "nofuturekid": 4,
   "percosys": 2,
   "rdcstout": 1,
   "rkeniger": 3,

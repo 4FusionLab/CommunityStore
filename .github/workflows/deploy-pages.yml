@@ -12,6 +12,12 @@ permissions:
   pages: write
   id-token: write
 
+# Read both snapshots under the same lock as deployment so an older
+# preparation cannot finish late and replace a newer deployment.
+concurrency:
+  group: community-store-pages-deployment
+  cancel-in-progress: false
+
 jobs:
   prepare:
     if: github.ref == 'refs/heads/main'
@@ -61,9 +67,6 @@ jobs:
     needs: prepare
     if: needs.prepare.outputs.ready == 'true'
     runs-on: ubuntu-latest
-    concurrency:
-      group: community-store-pages-deployment
-      cancel-in-progress: false
     environment:
       name: github-pages
       url: ${{ steps.publish.outputs.page_url || steps.publish_retry_1.outputs.page_url || steps.publish_retry_2.outputs.page_url }}
